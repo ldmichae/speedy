@@ -502,8 +502,10 @@ class _FtpFieldState extends ConsumerState<_FtpField> {
         errorText: _c.text.isEmpty || ok ? null : 'Enter $lo–$hi',
         border: const OutlineInputBorder(),
       ),
-      onChanged: (_) {
-        ref.read(ftpProvider.notifier).set(ok ? v : null);
+      onChanged: (text) {
+        final v = int.tryParse(text);
+        ref.read(ftpProvider.notifier)
+            .set(v != null && v >= lo && v <= hi ? v : null);
         setState(() {});
       },
     );
