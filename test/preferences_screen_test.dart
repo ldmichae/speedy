@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:indoor_cycling/core/ride_export.dart';
 import 'package:indoor_cycling/ui/credits.dart';
+import 'package:indoor_cycling/ui/plan_controller.dart';
 import 'package:indoor_cycling/ui/preferences_screen.dart';
 import 'package:indoor_cycling/ui/recorder_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -35,6 +36,18 @@ void main() {
     expect(container.read(rideFormatProvider), RideFormat.csv);
     expect((await SharedPreferences.getInstance()).getString('rideFormat'),
         'csv');
+  });
+
+  testWidgets('typing an FTP stores what was typed', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final container = await openPreferences(tester);
+
+    await tester.ensureVisible(find.byKey(const Key('ftp')));
+    await tester.enterText(find.byKey(const Key('ftp')), '250');
+    await tester.pump();
+
+    expect(container.read(ftpProvider), 250);
+    expect((await SharedPreferences.getInstance()).getInt('ftp'), 250);
   });
 
   testWidgets('a stored format is shown as selected', (tester) async {
