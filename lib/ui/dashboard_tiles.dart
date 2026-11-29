@@ -8,7 +8,6 @@ import '../core/units.dart';
 import 'format.dart';
 import 'layout.dart';
 import '../core/plan.dart';
-import 'compete_controller.dart';
 import 'metric_tile.dart';
 import 'route_tile.dart';
 import 'recorder_controller.dart';
@@ -129,8 +128,7 @@ class _PowerTile extends ConsumerWidget {
     final power = ref.watch(trainerControllerProvider.select(pick));
     final target =
         ref.watch(trainerControllerProvider.select((s) => s.targetWatts));
-    final simulating =
-        ref.watch(trainerControllerProvider.select((s) => s.simulating));
+    final simulating = ref.watch(rideSessionProvider.select((s) => s.road));
     final theme = Theme.of(context);
     // The whole tile takes the status colour, so it reads from across the
     // room; the delta text and arrow still say it without colour.
@@ -295,7 +293,6 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
     final grade =
         ref.watch(trainerControllerProvider.select((s) => s.gradePercent));
     final gear = ref.watch(trainerControllerProvider.select((s) => s.gear));
-    final c = ref.read(trainerControllerProvider.notifier);
     final theme = Theme.of(context);
 
     // On the road the buttons shift gears; under a plan they rest.
@@ -315,8 +312,8 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
             icon: Icon(delta > 0 ? Icons.add : Icons.remove),
             onPressed: switch (lock) {
               TargetLock.plan => null,
-              TargetLock.simulation => () => c.shift(delta.sign),
-              null => () => c.adjustTarget(delta),
+              _ => () =>
+                  ref.read(rideSessionProvider.notifier).nudge(delta),
             },
           ),
         );
@@ -481,7 +478,7 @@ class _ModeSwitch extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final road = ref.watch(rideSessionProvider.select((s) => s.road));
     final route = ref.watch(routeRunProvider)?.course;
-    final racing = ref.watch(competeProvider.select((r) => r != null));
+    final racing = ref.watch(routeRunProvider.select((r) => r?.race ?? false));
     final canRoad = route == null || canSimulate(route);
     return Tooltip(
       message: racing

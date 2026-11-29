@@ -25,11 +25,26 @@ class PlanRun {
 /// distance (metres) at which the course's start line sits, so riding
 /// mid-recording starts it at zero, or at the chosen stage of a tour.
 /// With [simulate] the trainer applies the course's grade as resistance.
+/// A [race] is always simulated: it ends once the course is no longer
+/// ridden as a road (a plan started, the route stopped or replaced).
 class RouteRun {
-  const RouteRun(this.course, this.origin, {this.simulate = false});
+  const RouteRun(this.course, this.origin,
+      {this.simulate = false, this.race = false})
+      : assert(!race || simulate);
   final RideCourse course;
   final double origin;
   final bool simulate;
+  final bool race;
+
+  /// Where on the course the rider is at ride distance [rideMeters]: from
+  /// the start line to the finish.
+  double metersAt(double rideMeters) =>
+      (rideMeters - origin).clamp(0.0, course.lengthMeters).toDouble();
+
+  /// The grade to ride at [meters]: flat at the finish, and wherever
+  /// elevation has not loaded yet.
+  double gradeAt(double meters) =>
+      meters >= course.lengthMeters ? 0.0 : (course.gradeAt(meters) ?? 0.0);
 }
 
 /// The Plan and the Route being ridden, if any, and whether the rider is on
@@ -98,7 +113,7 @@ RouteTick? tickRoute(RouteRun run,
   if (!recording) return null;
   final c = run.course;
   final len = c.lengthMeters;
-  final meters = (rideMeters - run.origin).clamp(0.0, len).toDouble();
+  final meters = run.metersAt(rideMeters);
   var done = doneUpTo;
   final completed = <int>[];
   if (c is Tour) {
@@ -113,8 +128,7 @@ RouteTick? tickRoute(RouteRun run,
     doneUpTo: done,
     completed: completed,
     prefetch: c is Tour ? c : null,
-    // Flat at the finish, and wherever elevation has not loaded yet.
-    grade: run.simulate ? (meters >= len ? 0.0 : (c.gradeAt(meters) ?? 0.0)) : null,
+    grade: run.simulate ? run.gradeAt(meters) : null,
   );
 }
 
@@ -150,6 +164,9 @@ class RideSession extends Notifier<RideSessionState> {
   PlanRun? get _plan => state.plan;
   RouteRun? get _route => state.route;
 
+  /// The grade the road rides at now: the route's, or flat on a free ride.
+  double get _roadGrade => _route?.gradeAt(_at) ?? 0;
+
   @override
   RideSessionState build() {
     ref.listen(recorderProvider, (prev, next) {
@@ -159,9 +176,13 @@ class RideSession extends Notifier<RideSessionState> {
       if (prev?.status != RecStatus.recording) _applied = null; // resumed
       _syncPlan();
       _syncRoute();
-      // A trainer that reconnected came back in ERG: back on the flat road.
-      if (state.freeRide) {
-        ref.read(trainerControllerProvider.notifier).setGrade(0);
+    });
+    // A trainer that reconnected came back in ERG: put it back on the road
+    // at once, even while paused, so the gears work.
+    ref.listen(trainerControllerProvider.select((t) => t.simulating),
+        (_, simulating) {
+      if (!simulating && state.road) {
+        ref.read(trainerControllerProvider.notifier).setGrade(_roadGrade);
       }
     });
     // A tour being ridden gains elevation as stages load: use the new copy.
@@ -173,17 +194,22 @@ class RideSession extends Notifier<RideSessionState> {
         state = RideSessionState(
             plan: _plan,
             route: RouteRun(fresh.throughStage(c.stageCount - 1), r.origin,
-                simulate: r.simulate));
+                simulate: r.simulate, race: r.race));
       }
     });
     return const RideSessionState();
   }
 
   /// Starts recording (or resumes it) and rides [plan]; [ftp] is needed for
-  /// a percent plan. A plan owns the target, so it ends any simulation.
+  /// a percent plan, which does nothing without one. A plan owns the target,
+  /// so it ends any simulation.
   void startPlan(Plan plan, int? ftp) {
+    if (!plan.canRide(ftp)) return;
     endSimulation();
-    if (state.freeRide) _leaveSim();
+    if (state.freeRide) {
+      state = RideSessionState(route: _route);
+      _leaveSim();
+    }
     ref.read(recorderProvider.notifier).startOrResume();
     _applied = null;
     state = RideSessionState(
@@ -213,13 +239,16 @@ class RideSession extends Notifier<RideSessionState> {
   /// [continueTour]), or [at] metres into the course. [simulate] takes the target from any
   /// plan; where elevation is not loaded yet it rides flat.
   void startRoute(RideCourse course,
-      {bool simulate = false, int stage = 0, double? at}) {
+      {bool simulate = false, bool race = false, int stage = 0, double? at}) {
     final from = at ?? course.stageStart(stage);
     stage = course.stageAt(from);
-    final sim = simulate && canSimulate(course);
+    final sim = (simulate || race) && canSimulate(course);
     if (sim) stopPlan();
     // The route now says what the trainer does; off the free ride's flat.
-    if (state.freeRide && !sim) _leaveSim();
+    if (state.freeRide && !sim) {
+      state = RideSessionState(plan: _plan);
+      _leaveSim();
+    }
     ref.read(recorderProvider.notifier).startOrResume();
     _doneUpTo = stage;
     _from = _at = from;
@@ -228,7 +257,8 @@ class RideSession extends Notifier<RideSessionState> {
         route: RouteRun(
             course is Tour ? course.throughStage(stage) : course,
             ref.read(liveRideStatsProvider).distanceMeters - from,
-            simulate: sim));
+            simulate: sim,
+            race: race && sim));
     _syncRoute();
   }
 
@@ -244,16 +274,16 @@ class RideSession extends Notifier<RideSessionState> {
         route: RouteRun(
             full.throughStage(c.stageCount),
             ref.read(liveRideStatsProvider).distanceMeters - c.lengthMeters,
-            simulate: r.simulate));
+            simulate: r.simulate, race: r.race));
     _syncRoute();
   }
 
   /// Switches between ERG, where the trainer holds the target, and the road,
   /// where it simulates the grade: the route's, or flat with no route (a
-  /// free ride). Not while a plan sets the target, and not onto the road on
+  /// free ride). Not while a plan sets the target or in a race, and not onto the road on
   /// a route with no heights yet.
   void setRoad(bool road) {
-    if (_plan != null || road == state.road) return;
+    if (_plan != null || road == state.road || (_route?.race ?? false)) return;
     final r = _route;
     final trainer = ref.read(trainerControllerProvider.notifier);
     if (!road) {
@@ -263,13 +293,23 @@ class RideSession extends Notifier<RideSessionState> {
     }
     if (r == null) {
       state = const RideSessionState(freeRide: true);
-      trainer.setGrade(0);
     } else if (canSimulate(r.course)) {
       state = RideSessionState(
           route: RouteRun(r.course, r.origin, simulate: true));
-      // At once, even while paused (route ticks only come while recording).
-      trainer.setGrade(r.course.gradeAt(_at) ?? 0);
+    } else {
+      return;
     }
+    // At once, even while paused (route ticks only come while recording).
+    trainer.setGrade(_roadGrade);
+  }
+
+  /// Harder (positive) or easier: a gear on the road, else the ERG target
+  /// by [watts]; nothing while a plan sets the target. Every control that
+  /// moves the effort comes through here: keys, shifters, the ERG tile.
+  void nudge(int watts) {
+    if (_plan != null) return;
+    final trainer = ref.read(trainerControllerProvider.notifier);
+    state.road ? trainer.shift(watts.sign) : trainer.adjustTarget(watts);
   }
 
   /// Back to ERG at the last target; the route and map carry on.

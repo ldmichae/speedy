@@ -33,6 +33,34 @@ void main() {
     ], percent: true);
     final s = p.resolve(250).single;
     expect((s.from, s.to), (125, 250));
+    expect(p.canRide(null), isFalse);
+    expect(plan.canRide(null), isTrue);
+  });
+
+  test('a percent plan without an FTP does not start', () {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c.read(rideSessionProvider.notifier).startPlan(
+        const Plan('P', [
+          PlanBlock([PlanStep(60, 50)])
+        ], percent: true),
+        null);
+    expect(c.read(planRunProvider), isNull);
+    expect(c.read(recorderProvider).status, RecStatus.idle);
+  });
+
+  test('stored plans keep to the same limits as the editor and importer', () {
+    Map<String, Object?> one(int v, {bool pct = false}) => {
+          'name': 'x',
+          'pct': pct,
+          'steps': [
+            {'s': 5, 'w': v}
+          ]
+        };
+    expect(Plan.fromJson(one(1500)), isNotNull);
+    expect(Plan.fromJson(one(1501)), isNull);
+    expect(Plan.fromJson(one(300, pct: true)), isNotNull);
+    expect(Plan.fromJson(one(301, pct: true)), isNull);
   });
 
   test('json round-trips, reads the old flat format, rejects junk', () {

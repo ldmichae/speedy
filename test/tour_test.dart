@@ -209,6 +209,25 @@ void main() {
       c.read(recorderProvider.notifier).discard();
     });
 
+    test('a stage whose tick-off fails to save is tried again', () async {
+      final c = make();
+      await c.read(toursProvider.future);
+      await c.read(toursProvider.notifier).upsert(tour);
+      final t0 = c.read(toursProvider).value!.single;
+      c.read(rideSessionProvider.notifier).startRoute(t0);
+      await settle();
+
+      store.failSaves = true;
+      c.read(meters.notifier).state = t0.stage(0).lengthMeters + 50;
+      await tick(c);
+      expect(c.read(toursProvider).value!.single.completed, isEmpty);
+
+      store.failSaves = false;
+      await tick(c);
+      expect(c.read(toursProvider).value!.single.completed, {0});
+      c.read(recorderProvider.notifier).discard();
+    });
+
     test('starting at stage 3 begins there and does not tick earlier stages',
         () async {
       final c = make();

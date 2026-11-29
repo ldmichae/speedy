@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../devices/ble/ble_transport.dart';
@@ -78,11 +77,8 @@ class HeartRateController extends Notifier<HeartRateState> {
     try {
       await _scan.start(
         services: [heartRateService],
-        onResult: (r) {
-          if (state.scanResults.any((x) => x.id == r.id)) return;
-          _set(scanResults: [...state.scanResults, r]);
-          if (kIsWeb) connectTo(r); // the browser picker was the choice
-        },
+        onFound: (found) => _set(scanResults: found),
+        onPicked: connectTo,
         onTimeout: stopScan,
       );
     } catch (e) {

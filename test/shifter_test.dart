@@ -148,7 +148,8 @@ void main() {
     // Slowing under drag (~18 km/h a second at 100), not snapping to 5.
     expect(s().latest!.speedKph, inExclusiveRange(60, 100));
 
-    await trainer.setTarget(150); // ERG: the trainer's speed again
+    // ERG: the trainer's speed again.
+    container.read(rideSessionProvider.notifier).setRoad(false);
     t.emitBikeData([0x40, 0x00, 0xd0, 0x07, 0xc8, 0x00]); // 20 km/h
     await until(() => s().latest?.speedKph == 20);
 

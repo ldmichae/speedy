@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models.dart';
@@ -118,12 +117,8 @@ class TrainerController extends Notifier<TrainerState> {
     try {
       await _scan.start(
         services: [ftmsService],
-        onResult: (r) {
-          if (state.scanResults.any((x) => x.id == r.id)) return;
-          state = state.copyWith(scanResults: [...state.scanResults, r]);
-          // Web's picker already is the user's choice, so connect right away.
-          if (kIsWeb) connectTo(r);
-        },
+        onFound: (found) => state = state.copyWith(scanResults: found),
+        onPicked: connectTo,
         onTimeout: stopScan,
       );
     } catch (e) {

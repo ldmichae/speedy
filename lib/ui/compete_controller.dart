@@ -138,10 +138,11 @@ class CompeteController extends Notifier<CompeteRun?> {
   @override
   CompeteRun? build() {
     ref.onDispose(() => _timer?.cancel());
-    // Once racing, stopping the route or riding something else ends it.
+    // Once racing, the session ending the race (the route stopped, a plan
+    // started, something else ridden) ends it here too.
     ref.listen(routeRunProvider, (_, r) {
       final run = state;
-      if (run != null && run.started && !identical(r?.course, run.course.route)) {
+      if (run != null && run.started && !(r?.race ?? false)) {
         state = null;
       }
     });
@@ -180,7 +181,7 @@ class CompeteController extends Notifier<CompeteRun?> {
       state = CompeteRun(r.course, r.rivals);
       return;
     }
-    ref.read(rideSessionProvider.notifier).startRoute(r.course.route, simulate: true);
+    ref.read(rideSessionProvider.notifier).startRoute(r.course.route, race: true);
     state = CompeteRun(r.course, r.rivals,
         t0: _seconds, trace: GhostTrace(r.course.route.lengthMeters));
   }

@@ -6,7 +6,6 @@ import 'headlight_controller.dart';
 import 'navigation.dart';
 import 'recorder_controller.dart';
 import 'ride_session.dart';
-import 'trainer_controller.dart';
 
 /// What the rider can do on the ride screen without touching it. The keyboard
 /// uses it today; any other control can too.
@@ -21,26 +20,11 @@ class RideCommands {
   /// Records, pauses or resumes.
   void toggleRecording() => _ref.read(recorderProvider.notifier).toggle();
 
-  /// Moves the ERG target by [watts], unless a plan or simulation owns it.
-  void nudgeTarget(int watts) {
-    if (_ref.read(targetLockProvider) == null) {
-      _ref.read(trainerControllerProvider.notifier).adjustTarget(watts);
-    }
-  }
-
   /// Switches the World view's bike headlight on or off.
   void toggleHeadlight() => _ref.read(headlightProvider.notifier).toggle();
 
-  /// Shifts the virtual gear by [gears]; does nothing outside SIM mode.
-  void shift(int gears) =>
-      _ref.read(trainerControllerProvider.notifier).shift(gears);
-
-  /// The arrow keys: one gear while a route sets the resistance (the target
-  /// is locked then anyway), otherwise the ERG target by [watts].
-  void nudge(int watts) =>
-      _ref.read(targetLockProvider) == TargetLock.simulation
-          ? shift(watts.sign)
-          : nudgeTarget(watts);
+  /// Harder or easier: see [RideSession.nudge].
+  void nudge(int watts) => _ref.read(rideSessionProvider.notifier).nudge(watts);
 }
 
 final rideCommandsProvider = Provider(RideCommands.new);

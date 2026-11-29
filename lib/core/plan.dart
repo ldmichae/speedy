@@ -23,6 +23,13 @@ class Plan {
   final List<PlanBlock> blocks;
   final bool percent;
 
+  /// The highest value a step may hold: 300 % FTP, or 1500 W. The editor,
+  /// the importer and stored plans all keep to it.
+  static int maxFor(bool percent) => percent ? 300 : 1500;
+
+  /// Whether this can be ridden with [ftp]: a percent plan needs one.
+  bool canRide(int? ftp) => !percent || ftp != null;
+
   /// Every step in ride order, repeats unrolled, values in the plan's unit.
   List<PlanStep> expand() => [
         for (final b in blocks)
@@ -31,7 +38,7 @@ class Plan {
 
   int get totalSeconds => expand().totalSeconds;
 
-  /// Steps in watts. A percent plan needs [ftp]; null [ftp] is an error there.
+  /// Steps in watts. Only when [canRide] with [ftp].
   List<PlanStep> resolve(int? ftp) {
     if (!percent) return expand();
     final f = ftp!;
@@ -52,10 +59,13 @@ class Plan {
   /// reads the first, flat format: `steps` of `{s, w}`.
   static Plan? fromJson(Object? j) {
     if (j is! Map || j['name'] is! String) return null;
+    final max = maxFor(j['pct'] == true);
     PlanStep? step(Object? s) {
       if (s is! Map || s['s'] is! int || s['s'] <= 0) return null;
       final a = s['a'] ?? s['w'], b = s['b'] ?? a;
-      if (a is! int || b is! int || a < 0 || b < 0) return null;
+      if (a is! int || b is! int || a < 0 || b < 0 || a > max || b > max) {
+        return null;
+      }
       return PlanStep(s['s'] as int, a, b);
     }
 

@@ -8,7 +8,7 @@ Plan parseWorkout(String text, String fileName) {
   final ext = fileName.split('.').last.toLowerCase();
   final fallback = fileName.replaceAll(RegExp(r'\.[^.]*$'), '');
   final plan = ext == 'zwo' ? _zwo(text, fallback) : _ergMrc(text, fallback);
-  final max = plan.percent ? 300 : 1500; // same limits as the editor
+  final max = Plan.maxFor(plan.percent);
   final steps = plan.expand();
   if (steps.isEmpty) throw const FormatException('Workout has no steps.');
   if (steps.any((s) => s.from > max || s.to > max)) {

@@ -34,9 +34,9 @@ void main() {
     c.read(recorderProvider.notifier).discard();
   });
 
-  test('nudgeTarget moves the target, but not while a plan owns it', () {
+  test('nudge moves the target, but not while a plan owns it', () {
     final before = target();
-    cmd.nudgeTarget(5);
+    cmd.nudge(5);
     expect(target(), before + 5);
 
     c.read(rideSessionProvider.notifier).startPlan(
@@ -44,7 +44,7 @@ void main() {
           PlanBlock([PlanStep(60, 150)])
         ]),
         null);
-    cmd.nudgeTarget(25);
+    cmd.nudge(25);
     expect(target(), 150);
     c.read(recorderProvider.notifier).discard();
   });
@@ -134,6 +134,38 @@ void main() {
           null);
       expect(road(), isFalse);
       session().setRoad(true); // the plan owns the target
+      expect(road(), isFalse);
+      c.read(recorderProvider.notifier).discard();
+    });
+
+    test('a trainer back in ERG while paused on the road is put back on it',
+        () async {
+      int gear() => c.read(trainerControllerProvider).gear;
+      session().startRoute(route, simulate: true);
+      await pumpEventQueue();
+      c.read(recorderProvider.notifier).toggle(); // paused
+      expect(status(), RecStatus.paused);
+      // What a reconnect does: the trainer starts in ERG at the target.
+      await c.read(trainerControllerProvider.notifier).setTarget(150);
+      expect(c.read(trainerControllerProvider).simulating, isTrue);
+      cmd.nudge(5);
+      await pumpEventQueue();
+      expect(gear(), TrainerState.neutralGear + 1);
+      c.read(recorderProvider.notifier).discard();
+    });
+
+    test('a race stays on the road, and a plan started mid-race ends it', () {
+      session().startRoute(route, race: true);
+      expect(c.read(routeRunProvider)!.race, isTrue);
+      session().setRoad(false);
+      expect(road(), isTrue);
+
+      session().startPlan(
+          const Plan('p', [
+            PlanBlock([PlanStep(60, 150)])
+          ]),
+          null);
+      expect(c.read(routeRunProvider)!.race, isFalse);
       expect(road(), isFalse);
       c.read(recorderProvider.notifier).discard();
     });

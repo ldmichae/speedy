@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../devices/ble/ble_transport.dart';
@@ -74,11 +73,8 @@ class ShifterController extends Notifier<ShifterState> {
     try {
       await _scan.start(
         services: [zwiftRideService, zwiftCustomService],
-        onResult: (r) {
-          if (state.scanResults.any((x) => x.id == r.id)) return;
-          state = state.copyWith(scanResults: [...state.scanResults, r]);
-          if (kIsWeb) connectTo(r); // the browser picker was the choice
-        },
+        onFound: (found) => state = state.copyWith(scanResults: found),
+        onPicked: connectTo,
         onTimeout: stopScan,
       );
     } catch (e) {

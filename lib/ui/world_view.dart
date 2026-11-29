@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show compute, kIsWeb;
 import 'package:flutter/material.dart';
@@ -9,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import '../core/ground_stream.dart';
 import '../core/land_cover.dart';
 import '../core/prefs.dart';
 import '../core/region_style.dart';
@@ -24,6 +24,7 @@ import 'elevation_chart.dart';
 import 'compete_screen.dart' show ghostColor;
 import 'elevation_service.dart';
 import 'headlight_controller.dart';
+import 'ride_session.dart';
 import 'route_controller.dart';
 import 'route_tile.dart';
 import 'trainer_controller.dart';
@@ -41,8 +42,6 @@ class WorldFocus extends ConsumerStatefulWidget {
   ConsumerState<WorldFocus> createState() => _WorldFocusState();
 }
 
-/// Metres the rider goes from the middle of the ground before it is rebuilt.
-const _regroundAfter = 300.0;
 
 /// A Flutter colour as the engine's linear RGBA.
 vm.Vector4 _linear(Color c) => vm.Vector4(math.pow(c.r, 2.2).toDouble(),
@@ -258,8 +257,7 @@ class _GearReadout extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final simulating = ref
-        .watch(trainerControllerProvider.select((s) => s.gradePercent != null));
+    final simulating = ref.watch(rideSessionProvider.select((s) => s.road));
     final gear = ref.watch(trainerControllerProvider.select((s) => s.gear));
     final expanded = ref.watch(worldGearExpandedProvider);
     if (!simulating) return const SizedBox.shrink();
@@ -456,11 +454,12 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
   WorldPath? _path;
   (RideCourse, bool)? _builtFor; // the course, and whether it had heights
   Node? _road, _ground;
-  vm.Vector2? _groundAt;
 
-  /// Bumped when the course or the ground square changes, so work still
-  /// running for an old one is dropped when it finishes.
-  int _courseGen = 0, _groundGen = 0;
+  /// Bumped when the course changes, so a road still being laid for an old
+  /// one is dropped when it finishes.
+  int _courseGen = 0;
+
+  late final GroundStream _groundStream;
   late final _rider = _Bike(const Color(0xFF2563EB));
   double _m = 0;
 
@@ -472,6 +471,13 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
   @override
   void initState() {
     super.initState();
+    _groundStream = GroundStream(
+      heights: ref.read(terrainTilesProvider)?.elevations,
+      cover: ref.read(landCoverProvider)?.around,
+      plan: (a) => compute(planGround, a),
+      onGround: _swapGround,
+      onScenery: (loading) => setState(() => _sceneryLoading = loading),
+    );
     // Read every frame, so kept here rather than rebuilding the widget.
     ref.listenManual(riderCadenceProvider, (_, rpm) => _cadence = rpm ?? 0,
         fireImmediately: true);
@@ -496,7 +502,7 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
           fogEnabled: true,
           fogMode: FogMode.linear,
           fogStart: 150,
-          fogEnd: groundHalf - _regroundAfter - 50,
+          fogEnd: groundHalf - regroundAfter - 50,
         )
         ..add(_rider.root);
       _applyDaylight();
@@ -544,6 +550,7 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
 
   @override
   void dispose() {
+    _groundStream.stop();
     _scene.dispose();
     super.dispose();
   }
@@ -593,11 +600,11 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
     if (_builtFor == key) return;
     _builtFor = key;
     final gen = ++_courseGen;
-    _groundGen++; // ground still loading for the old course is dropped
+    _groundStream.stop(); // ground still loading for the old course is dropped
     for (final old in [_road, _ground]) {
       if (old != null) _scene.remove(old);
     }
-    _road = _ground = _groundAt = null;
+    _road = _ground = null;
     _sceneryLoading = false;
     _status = 'Laying the road…';
     final path = _path = WorldPath.of(p.course);
@@ -619,83 +626,12 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
       ];
       _scene.add(_road = _group([for (final (node, _, _) in _pieces) node]));
       setState(() => _status = 'Shaping the land…');
-      _reground(_snap(start.x), _snap(start.z));
+      _groundStream.start(path, start);
     }();
   }
 
-  /// To the nearest 100 m, so riding back and forth does not rebuild the
-  /// ground every frame.
-  static double _snap(double v) => (v / 100).round() * 100.0;
-
-  /// New ground around ([cx], [cz]) on the real terrain, dressed for the
-  /// region with what OpenStreetMap says is there. The first ground goes
-  /// down as soon as its heights are in; scenery that has to be fetched
-  /// follows (the old ground stays meanwhile).
-  Future<void> _reground(double cx, double cz) async {
-    _groundAt = vm.Vector2(cx, cz);
-    final gen = ++_groundGen;
-    final path = _path!;
-    final terrain = await _terrainAround(cx, cz);
-    if (!mounted || gen != _groundGen) return; // moved on meanwhile
-    final first = _ground == null;
-    if (first || terrain == null) {
-      await _buildGround(gen, path, cx, cz, terrain, null);
-    }
-    // Only a real place has land cover: not a Compete course out at sea.
-    if (terrain == null || !mounted || gen != _groundGen) return;
-    setState(() => _sceneryLoading = true);
-    final cover = await _coverAround(cx, cz);
-    if (!mounted || gen != _groundGen) return;
-    setState(() => _sceneryLoading = false);
-    if (cover != null || !first) {
-      await _buildGround(gen, path, cx, cz, terrain, cover);
-    }
-  }
-
-  /// The real heights for the ground square, or null where there are none to
-  /// read (web, offline) or they are not this road's ground (Compete).
-  Future<HeightGrid?> _terrainAround(double cx, double cz) async {
-    final tiles = ref.read(terrainTilesProvider);
-    final path = _path;
-    if (tiles == null || path == null) return null;
-    final x0 = cx - groundHalf, z0 = cz - groundHalf;
-    try {
-      final h = await tiles.elevations([
-        for (var r = 0; r < groundPosts; r++)
-          for (var c = 0; c < groundPosts; c++)
-            path.latLngOf(x0 + c * groundCell, z0 + r * groundCell),
-      ]);
-      final grid = HeightGrid(x0, z0, groundCell, groundPosts,
-          Float64List.fromList([for (final y in h) y - path.baseHeight]));
-      return grid.fits(path.near(cx, cz, groundHalf)) ? grid : null;
-    } catch (_) {
-      return null; // offline or a bad tile: keep the made-up hills
-    }
-  }
-
-  /// What OpenStreetMap has on the ground square, or null where it cannot
-  /// be had (web, offline, the service busy): then it is generic country.
-  Future<LandCover?> _coverAround(double cx, double cz) async {
-    final source = ref.read(landCoverProvider);
-    final path = _path;
-    if (source == null || path == null) return null;
-    final sw = path.latLngOf(cx - groundHalf, cz - groundHalf);
-    final ne = path.latLngOf(cx + groundHalf, cz + groundHalf);
-    try {
-      return await source.around(
-          sw.latitude, sw.longitude, ne.latitude, ne.longitude);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// Works out the ground square off the UI thread, then swaps it in for
-  /// the last one, unless ground [gen] has been overtaken meanwhile.
-  Future<void> _buildGround(int gen, WorldPath path, double cx, double cz,
-      HeightGrid? terrain, LandCover? cover) async {
-    final plan = await compute(planGround,
-        (path: path, cx: cx, cz: cz, terrain: terrain, cover: cover));
-    if (!mounted || gen != _groundGen) return;
+  /// Swaps a ground square centred on ([cx], [cz]) in for the last one.
+  void _swapGround(GroundPlan plan, double cx, double cz) {
     final trees = _Trees();
     for (final t in plan.trees) {
       trees.add(t.kind, t.x, t.y, t.z, t.size, t.r);
@@ -744,10 +680,7 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
       _place(bike.root, f.advance(dt, now), _lane(i));
       bike.pedal(f.speed > 0.5 ? _ghostRpm : 0, dt);
     }
-    final at = path.at(_m), g = _groundAt;
-    if (g != null && (vm.Vector2(at.x, at.z) - g).length > _regroundAfter) {
-      _reground(_snap(at.x), _snap(at.z));
-    }
+    _groundStream.follow(path.at(_m));
   }
 
   Camera _camera(Duration _) {

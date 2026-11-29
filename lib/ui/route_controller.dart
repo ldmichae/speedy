@@ -111,8 +111,7 @@ class RouteProgress {
 final routeProgressProvider = Provider<RouteProgress?>((ref) {
   final run = ref.watch(routeRunProvider);
   if (run == null) return null;
-  final ridden = ref.watch(liveRideStatsProvider).distanceMeters - run.origin;
-  final m = ridden.clamp(0.0, run.course.lengthMeters).toDouble();
+  final m = run.metersAt(ref.watch(liveRideStatsProvider).distanceMeters);
   return RouteProgress(run.course, m, run.course.positionAt(m));
 });
 

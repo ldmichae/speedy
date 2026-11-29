@@ -77,11 +77,11 @@ class PlansScreen extends ConsumerWidget {
                     IconButton.filled(
                       tooltip: !connected
                           ? 'Connect a trainer to start'
-                          : p.percent && ftp == null
+                          : !p.canRide(ftp)
                               ? 'Set your FTP in Preferences first'
                               : 'Start and record',
                       icon: const Icon(Icons.play_arrow),
-                      onPressed: connected && (!p.percent || ftp != null)
+                      onPressed: connected && p.canRide(ftp)
                           ? () {
                               ref.read(rideSessionProvider.notifier).startPlan(p, ftp);
                               ref.read(pageProvider.notifier).state = AppPage.ride;
@@ -156,7 +156,7 @@ class _PlanEditorState extends State<PlanEditor> {
   }
 
   void _save() {
-    final max = _percent ? 300 : 1500;
+    final max = Plan.maxFor(_percent);
     final blocks = <PlanBlock>[];
     for (final b in _blocks) {
       final steps = <PlanStep>[];
@@ -166,7 +166,7 @@ class _PlanEditorState extends State<PlanEditor> {
         final a = int.tryParse(r.from.text);
         final z = r.to.text.isEmpty ? a : int.tryParse(r.to.text);
         if (n == null || n < 1 || m == null || m <= 0 || a == null ||
-            z == null || a > max || z > max) {
+            z == null || a < 0 || z < 0 || a > max || z > max) {
           return setState(() => _error = 'Each step needs minutes above 0 '
               'and 0–$max ${_percent ? '% FTP' : 'W'}; repeats at least 1.');
         }

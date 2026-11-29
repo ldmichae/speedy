@@ -4,8 +4,14 @@ import 'package:indoor_cycling/core/json_store.dart';
 class InMemoryJsonStore implements JsonStore {
   final rides = <String, String>{};
 
+  /// Set to make every save throw, as a full disk would.
+  bool failSaves = false;
+
   @override
-  Future<void> save(String id, String json) async => rides[id] = json;
+  Future<void> save(String id, String json) async {
+    if (failSaves) throw Exception('disk full');
+    rides[id] = json;
+  }
 
   @override
   Future<void> delete(String id) async => rides.remove(id);
