@@ -14,6 +14,8 @@ import 'package:indoor_cycling/ui/route_controller.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/stored_prefs.dart';
+
 import 'fakes/in_memory_json_store.dart';
 
 // ~111 m per 0.001 degree of latitude.
@@ -201,16 +203,14 @@ void roadProfileTests() {
   });
 
   test('the road choice defaults to any road and is remembered', () async {
-    SharedPreferences.setMockInitialValues({});
-    final c = ProviderContainer();
+    final prefs = await storedPrefs();
+    final c = ProviderContainer(overrides: [prefs]);
     addTearDown(c.dispose);
     expect(c.read(roadProfileProvider), RoadProfile.car);
     c.read(roadProfileProvider.notifier).set(RoadProfile.bike);
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    final c2 = ProviderContainer();
+    final c2 = ProviderContainer(overrides: [prefs]);
     addTearDown(c2.dispose);
-    c2.read(roadProfileProvider);
-    await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(c2.read(roadProfileProvider), RoadProfile.bike);
   });
 }

@@ -6,7 +6,8 @@ import 'package:indoor_cycling/ui/plan_controller.dart';
 import 'package:indoor_cycling/ui/ride_session.dart';
 import 'package:indoor_cycling/ui/recorder_controller.dart';
 import 'package:indoor_cycling/ui/trainer_controller.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import 'fakes/stored_prefs.dart';
 
 void main() {
   // 2 s at 100, then 2 repeats of (2 s ramp 100->200).
@@ -87,17 +88,14 @@ void main() {
   });
 
   test('plans and FTP persist', () async {
-    SharedPreferences.setMockInitialValues({});
-    final c = ProviderContainer();
+    final prefs = await storedPrefs();
+    final c = ProviderContainer(overrides: [prefs]);
     addTearDown(c.dispose);
     c.read(plansProvider.notifier).save(plan);
     c.read(ftpProvider.notifier).set(250);
     await Future<void>.delayed(const Duration(milliseconds: 20));
-    final c2 = ProviderContainer();
+    final c2 = ProviderContainer(overrides: [prefs]);
     addTearDown(c2.dispose);
-    c2.read(plansProvider);
-    c2.read(ftpProvider);
-    await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(c2.read(plansProvider).single.name, 'Test');
     expect(c2.read(ftpProvider), 250);
   });

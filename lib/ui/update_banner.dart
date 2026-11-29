@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../core/ride_recording.dart';
 import '../core/update.dart';
+import 'recorder_controller.dart';
 
 /// A newer release, checked once at startup. Null in debug builds (the
 /// version there is meaningless), on non-Windows, and when offline.
@@ -20,6 +22,13 @@ final updateProvider = FutureProvider<AppUpdate?>((ref) async {
 /// shows it just like the startup one.
 final foundUpdateProvider = StateProvider<AppUpdate?>((ref) => null);
 
+/// Why an update cannot be installed now, or null when it can. Installing
+/// closes the app, and a ride being recorded lives only in memory.
+final updateBlockedProvider = Provider<String?>((ref) =>
+    ref.watch(recorderProvider.select((r) => r.status)) == RecStatus.idle
+        ? null
+        : 'Save or discard your ride to update: updating restarts the app.');
+
 /// "Version X is available" with a one-click install, above the page.
 class UpdateBanner extends ConsumerStatefulWidget {
   const UpdateBanner({super.key});
@@ -33,6 +42,7 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
   String? _error;
 
   Future<void> _install(AppUpdate u) async {
+    if (ref.read(updateBlockedProvider) != null) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -54,6 +64,7 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
     final u = ref.watch(foundUpdateProvider) ??
         ref.watch(updateProvider).valueOrNull;
     if (u == null || !canSelfUpdate) return const SizedBox.shrink();
+    final blocked = ref.watch(updateBlockedProvider);
     final scheme = Theme.of(context).colorScheme;
     return Material(
       color: scheme.secondaryContainer,
@@ -66,7 +77,7 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
                   (_busy
                       ? 'Downloading ${u.version}… the app will restart.'
                       : 'Version ${u.version} is available. '
-                          'Updating restarts the app.'),
+                          '${blocked ?? 'Updating restarts the app.'}'),
               style: TextStyle(color: scheme.onSecondaryContainer),
             ),
           ),
@@ -76,7 +87,7 @@ class _UpdateBannerState extends ConsumerState<UpdateBanner> {
                 child: CircularProgressIndicator(strokeWidth: 2))
           else
             TextButton(
-              onPressed: () => _install(u),
+              onPressed: blocked == null ? () => _install(u) : null,
               child: Text(_error == null ? 'Update now' : 'Retry'),
             ),
         ]),

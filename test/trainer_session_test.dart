@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:indoor_cycling/core/models.dart';
+import 'package:indoor_cycling/devices/simulated/simulated_trainer.dart'
+    show nextSpeedKph;
 import 'package:indoor_cycling/devices/trainer.dart';
 import 'package:indoor_cycling/devices/trainer_session.dart';
 
@@ -95,6 +97,75 @@ void main() {
 
     await expectLater(session.setTarget(100), throwsA(isA<StateError>()));
     await session.dispose();
+  });
+
+  group('on a simulated road', () {
+    late FakeTrainer trainer;
+    late TrainerSession session;
+    late List<Reading> out;
+    var t = Duration.zero;
+    double? kg;
+    int? strap;
+
+    setUp(() {
+      trainer = FakeTrainer();
+      t = Duration.zero;
+      kg = null;
+      strap = null;
+      session = TrainerSession(trainer,
+          now: () => t, riderKg: () => kg, strapBpm: () => strap);
+      out = [];
+      session.readings.listen(out.add);
+    });
+    tearDown(() => session.dispose());
+
+    Future<double?> ride(int atSeconds, {int watts = 200, double kph = 5}) async {
+      t = Duration(seconds: atSeconds);
+      trainer.dataIn.add(BikeData(powerWatts: watts, speedKph: kph));
+      await settle();
+      return out.last.data.speedKph;
+    }
+
+    test('speed comes from power, grade and momentum, on the session clock',
+        () async {
+      await session.setSimulation(0);
+      expect(await ride(0, kph: 30), 30); // seeded from the trainer
+      final after1 = await ride(1);
+      expect(after1, nextSpeedKph(30, 200, 0, 1));
+      expect(await ride(2), nextSpeedKph(after1!, 200, 0, 1));
+    });
+
+    test('a gear changes resistance, not the road speed is ridden on',
+        () async {
+      await session.setSimulation(0, gearGrade: 3);
+      await ride(0, kph: 30);
+      expect(await ride(1), nextSpeedKph(30, 200, 0, 1));
+    });
+
+    test('a long gap is ridden as at most two seconds', () async {
+      await session.setSimulation(2);
+      await ride(0, kph: 30);
+      expect(await ride(60), nextSpeedKph(30, 200, 2, 2));
+    });
+
+    test('a lighter rider climbs faster', () async {
+      await session.setSimulation(6);
+      await ride(0, kph: 15);
+      final heavy = await ride(1);
+      await session.setTarget(100); // ERG resets the road
+      kg = 60;
+      await session.setSimulation(6);
+      await ride(2, kph: 15);
+      expect(await ride(3), greaterThan(heavy!));
+    });
+
+    test('in ERG the trainer speed stands; a strap beats its heart rate',
+        () async {
+      await session.setTarget(150);
+      strap = 140;
+      expect(await ride(0, kph: 22), 22);
+      expect(out.last.data.heartRate, 140);
+    });
   });
 
   test('connect delegates, status passes through, dispose releases', () async {

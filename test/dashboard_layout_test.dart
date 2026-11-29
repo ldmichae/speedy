@@ -4,6 +4,8 @@ import 'package:indoor_cycling/core/dashboard_layout.dart';
 import 'package:indoor_cycling/ui/dashboard_layout_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/stored_prefs.dart';
+
 const standard = DashboardLayout.standard;
 
 List<TileKind> kinds(List<TileConfig> tiles) => [for (final t in tiles) t.kind];
@@ -471,21 +473,17 @@ void main() {
     });
 
     test('edits are saved and restored', () async {
-      SharedPreferences.setMockInitialValues({});
-      final c = ProviderContainer();
+      final prefs = await storedPrefs();
+      final c = ProviderContainer(overrides: [prefs]);
       addTearDown(c.dispose);
-      c.read(dashboardLayoutProvider);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
 
       c.read(dashboardLayoutProvider.notifier)
         ..moveTo(TileKind.chart, Side.left, 0)
         ..resize(TileKind.cadence, span: 2);
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      final again = ProviderContainer();
+      final again = ProviderContainer(overrides: [prefs]);
       addTearDown(again.dispose);
-      again.read(dashboardLayoutProvider);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
       final restored = again.read(dashboardLayoutProvider);
       expect(restored.left.first.kind, TileKind.chart);
       expect(tile(restored, TileKind.cadence).span, 2);
@@ -502,11 +500,9 @@ void main() {
     });
 
     test('a damaged stored value falls back to the standard layout', () async {
-      SharedPreferences.setMockInitialValues({'dashboardLayout': '{{{'});
-      final c = ProviderContainer();
+      final c = ProviderContainer(
+          overrides: [await storedPrefs({'dashboardLayout': '{{{'})]);
       addTearDown(c.dispose);
-      c.read(dashboardLayoutProvider);
-      await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(c.read(dashboardLayoutProvider).toJson(), standard.toJson());
     });
   });

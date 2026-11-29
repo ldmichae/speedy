@@ -5,6 +5,8 @@ import 'package:indoor_cycling/ui/app_palette.dart';
 import 'package:indoor_cycling/ui/preferences_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/stored_prefs.dart';
+
 void main() {
   test('every palette is a dark Material 3 scheme with its own primary', () {
     final primaries = <Color>{};
@@ -18,8 +20,7 @@ void main() {
   });
 
   testWidgets('picking a colour changes the theme and is saved', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final container = ProviderContainer();
+    final container = ProviderContainer(overrides: [await storedPrefs()]);
     addTearDown(container.dispose);
 
     await tester.pumpWidget(UncontrolledProviderScope(
@@ -44,11 +45,9 @@ void main() {
   });
 
   test('a stored palette is restored', () async {
-    SharedPreferences.setMockInitialValues({'appPalette': 'purple'});
-    final c = ProviderContainer();
+    final c = ProviderContainer(
+        overrides: [await storedPrefs({'appPalette': 'purple'})]);
     addTearDown(c.dispose);
-    c.read(paletteProvider);
-    await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(c.read(paletteProvider), AppPalette.purple);
   });
 }

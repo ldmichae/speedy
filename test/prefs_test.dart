@@ -1,52 +1,36 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:indoor_cycling/core/prefs.dart';
 import 'package:indoor_cycling/core/ride_export.dart';
 import 'package:indoor_cycling/ui/recorder_controller.dart';
 import 'package:indoor_cycling/ui/ride_chart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/stored_prefs.dart';
+
 Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
 
 void main() {
-  ProviderContainer container() {
-    final c = ProviderContainer();
+  Future<ProviderContainer> container([Map<String, Object> values = const {}]) async {
+    final c = ProviderContainer(overrides: [await storedPrefs(values)]);
     addTearDown(c.dispose);
     return c;
   }
 
-  test('stored preferences are applied after load', () async {
-    SharedPreferences.setMockInitialValues({
+  test('stored preferences are there from the first read', () async {
+    final c = await container({
       'rideFormat': 'csv',
       'chartMetrics': ['speed', 'heartRate'],
       'chartWindowSeconds': 300,
     });
-    final c = container();
-    expect(c.read(rideFormatProvider), RideFormat.fit); // default until loaded
-    c.read(chartSettingsProvider);
-    await settle();
-
     expect(c.read(rideFormatProvider), RideFormat.csv);
     final s = c.read(chartSettingsProvider);
     expect(s.visible, {RideMetric.speed, RideMetric.heartRate});
     expect(s.window, const Duration(minutes: 5));
   });
 
-  test('a change made before the load finishes is not overwritten', () async {
-    SharedPreferences.setMockInitialValues({'rideFormat': 'csv'});
-    final c = container();
-    c.read(rideFormatProvider);
-    c.read(rideFormatProvider.notifier).set(RideFormat.fit); // before load
-    await settle();
-
-    expect(c.read(rideFormatProvider), RideFormat.fit);
-    expect((await SharedPreferences.getInstance()).getString('rideFormat'), 'fit');
-  });
-
   test('changes are persisted, including hiding every metric', () async {
-    SharedPreferences.setMockInitialValues({});
-    final c = container();
-    c.read(chartSettingsProvider);
-    await settle();
+    final c = await container();
     final n = c.read(chartSettingsProvider.notifier);
     for (final m in [...c.read(chartSettingsProvider).visible]) {
       n.toggle(m);
@@ -58,17 +42,21 @@ void main() {
     expect(p.getStringList('chartMetrics'), isEmpty);
     expect(p.getInt('chartWindowSeconds'), 600);
 
-    final again = container();
-    again.read(chartSettingsProvider);
-    await settle();
+    final again =
+        ProviderContainer(overrides: [prefsProvider.overrideWithValue(p)]);
+    addTearDown(again.dispose);
     expect(again.read(chartSettingsProvider).visible, isEmpty);
   });
 
   test('unknown stored values fall back to defaults', () async {
-    SharedPreferences.setMockInitialValues({'rideFormat': 'gpx'});
-    final c = container();
-    c.read(rideFormatProvider);
-    await settle();
+    final c = await container({'rideFormat': 'gpx'});
     expect(c.read(rideFormatProvider), RideFormat.fit);
+  });
+
+  test('without storage, settings keep their defaults', () {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c.read(rideFormatProvider.notifier).set(RideFormat.csv);
+    expect(c.read(rideFormatProvider), RideFormat.csv);
   });
 }

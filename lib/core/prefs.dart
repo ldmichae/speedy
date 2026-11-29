@@ -10,9 +10,14 @@ Future<SharedPreferences?> prefs() async {
   }
 }
 
-/// A notifier whose state survives restarts. It starts at [defaults], applies
-/// the stored value once loaded, and writes every [put]. A [put] made before
-/// the load finishes wins over the stored value.
+/// The preferences, loaded once before the app starts (see main) so every
+/// setting has its stored value from the first read. Null where storage is
+/// unavailable, and in tests that do not hand one in: settings then keep
+/// their defaults and are not written.
+final prefsProvider = Provider<SharedPreferences?>((ref) => null);
+
+/// A notifier whose state survives restarts: the stored value from the
+/// start (or [defaults]), and every [put] written.
 abstract class PersistedNotifier<T> extends Notifier<T> {
   T get defaults;
 
@@ -21,23 +26,15 @@ abstract class PersistedNotifier<T> extends Notifier<T> {
 
   Future<void> write(SharedPreferences p, T value);
 
-  bool _touched = false;
-  bool _disposed = false;
-
   @override
   T build() {
-    ref.onDispose(() => _disposed = true);
-    prefs().then((p) {
-      if (p == null || _touched || _disposed) return;
-      final stored = read(p);
-      if (stored != null) state = stored;
-    });
-    return defaults;
+    final p = ref.watch(prefsProvider);
+    return (p == null ? null : read(p)) ?? defaults;
   }
 
   void put(T value) {
-    _touched = true;
     state = value;
-    prefs().then((p) => p == null ? null : write(p, value));
+    final p = ref.read(prefsProvider);
+    if (p != null) write(p, value).catchError((_) {}); // a convenience
   }
 }

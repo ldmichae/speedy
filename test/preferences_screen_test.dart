@@ -7,8 +7,10 @@ import 'package:indoor_cycling/ui/preferences_screen.dart';
 import 'package:indoor_cycling/ui/recorder_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fakes/stored_prefs.dart';
+
 Future<ProviderContainer> openPreferences(WidgetTester tester) async {
-  final container = ProviderContainer();
+  final container = ProviderContainer(overrides: [await storedPrefs()]);
   addTearDown(container.dispose);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
@@ -45,12 +47,9 @@ void main() {
   });
 
   testWidgets('a stored format is shown as selected', (tester) async {
-    SharedPreferences.setMockInitialValues({'rideFormat': 'csv'});
-    final container = ProviderContainer();
+    final container = ProviderContainer(
+        overrides: [await storedPrefs({'rideFormat': 'csv'})]);
     addTearDown(container.dispose);
-    container.read(rideFormatProvider);
-    await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)));
 
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,

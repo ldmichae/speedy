@@ -19,6 +19,7 @@ import 'package:indoor_cycling/ui/trainer_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/in_memory_ble_transport.dart';
+import 'fakes/stored_prefs.dart';
 
 const stacked = Size(900, 2400); // below the 1000px breakpoint: sides stack
 const desktop = Size(1400, 1800); // sides sit side by side
@@ -27,12 +28,13 @@ const desktop = Size(1400, 1800); // sides sit side by side
 /// timers, so it is brought up outside the test's fake clock.
 Future<ProviderContainer> openDashboard(WidgetTester tester,
     {Size size = stacked, Map<String, Object> prefs = const {}}) async {
-  SharedPreferences.setMockInitialValues(prefs);
+  final stored = await storedPrefs(prefs);
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
   final container = ProviderContainer(overrides: [
+    stored,
     bleTransportProvider.overrideWithValue(InMemoryBleTransport()),
   ]);
   addTearDown(container.dispose);

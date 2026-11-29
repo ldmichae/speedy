@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math';
 
 import '../core/models.dart';
 import '../core/smoothing.dart';
+import 'simulated/simulated_trainer.dart' show nextSpeedKph;
 import 'trainer.dart';
 
-/// One trainer reading plus the signal derived from it.
+/// One trainer reading as the rider sees it, plus the signal derived from it.
 class Reading {
   const Reading(this.data, this.smoothedPower);
   final BikeData data;
@@ -13,11 +15,19 @@ class Reading {
   final double? smoothedPower;
 }
 
-/// A live connection to one [Trainer]: connect it, send ERG targets, and get
-/// [Reading]s with power already smoothed. Owns the clock and the smoother,
-/// so callers never see raw timing. [now] is injectable for tests.
+/// A live connection to one [Trainer]: connect it, send ERG targets or a
+/// road, and get [Reading]s as the rider sees them. Owns the clock, so
+/// callers never see raw timing; [now] is injectable for tests.
+///
+/// Each reading gets power smoothed; on a simulated road, speed from power,
+/// the road's grade and momentum, as in Zwift (the flywheel's speed would let
+/// virtual gears change it); and the heart rate of a strap, if [strapBpm]
+/// has one, over the trainer's own. [riderKg] sets the mass on the road.
 class TrainerSession {
-  TrainerSession(this.trainer, {Duration Function()? now}) {
+  TrainerSession(this.trainer,
+      {Duration Function()? now, double? Function()? riderKg, int? Function()? strapBpm})
+      : _riderKg = riderKg ?? (() => null),
+        _strapBpm = strapBpm ?? (() => null) {
     final clock = Stopwatch()..start();
     _now = now ?? (() => clock.elapsed);
     _dataSub = trainer.data.listen(_onData);
@@ -30,11 +40,22 @@ class TrainerSession {
   static const maxGrade = 15.0, minGrade = -10.0;
   static double clampGrade(double g) => g.clamp(minGrade, maxGrade).toDouble();
 
+  /// Longest gap in readings ridden as one step, so a dropout doesn't jump
+  /// the rider down the road.
+  static const maxStep = Duration(seconds: 2);
+
   final Trainer trainer;
+  final double? Function() _riderKg;
+  final int? Function() _strapBpm;
   late final Duration Function() _now;
   final _smoother = PowerSmoother();
   final _readings = StreamController<Reading>.broadcast();
   late final StreamSubscription<BikeData> _dataSub;
+
+  double? _roadGrade; // null in ERG
+  double? _roadKph; // speed on the simulated road; null until seeded
+  Duration? _lastAt;
+  int? _lastWatts;
 
   String get name => trainer.name;
   Stream<TrainerStatus> get status => trainer.status;
@@ -43,16 +64,52 @@ class TrainerSession {
   Future<void> connect() => trainer.connect();
 
   /// Holds [watts] (clamped to 0..[maxTargetWatts]) in ERG mode.
-  Future<void> setTarget(int watts) =>
-      trainer.setTargetPower(clampTarget(watts));
+  Future<void> setTarget(int watts) {
+    _roadGrade = _roadKph = null; // off the road: back on the trainer's speed
+    return trainer.setTargetPower(clampTarget(watts));
+  }
 
-  /// Simulates road [gradePercent] (clamped to a rideable range).
-  Future<void> setSimulation(double gradePercent) =>
-      trainer.setSimulation(gradePercent: clampGrade(gradePercent));
+  /// Simulates a road of [gradePercent]; [gearGrade] (a virtual gear) is
+  /// added to what the trainer resists with, not to the road the rider's
+  /// speed is worked out on. The sum is clamped to a rideable range.
+  Future<void> setSimulation(double gradePercent, {double gearGrade = 0}) {
+    _roadGrade = gradePercent;
+    return trainer.setSimulation(
+        gradePercent: clampGrade(gradePercent + gearGrade));
+  }
 
   void _onData(BikeData d) {
+    final now = _now();
     final p = d.powerWatts;
-    _readings.add(Reading(d, p == null ? null : _smoother.add(p, _now())));
+    final watts = p ?? _lastWatts;
+    _lastWatts = p;
+    final grade = _roadGrade;
+    var speed = d.speedKph;
+    if (grade == null || watts == null) {
+      _roadKph = null;
+    } else {
+      final last = _lastAt;
+      final dt = _roadKph == null || last == null
+          ? 0.0
+          : min((now - last).inMicroseconds, maxStep.inMicroseconds) / 1e6;
+      final kg = _riderKg();
+      speed = _roadKph = nextSpeedKph(_roadKph ?? d.speedKph ?? 0, watts, grade, dt,
+          massKg: kg == null ? 85 : kg + 10); // + bike and kit
+    }
+    _lastAt = now;
+    final strap = _strapBpm();
+    final data = strap == null && speed == d.speedKph
+        ? d
+        : BikeData(
+            powerWatts: d.powerWatts,
+            cadenceRpm: d.cadenceRpm,
+            speedKph: speed,
+            heartRate: strap ?? d.heartRate,
+            resistanceLevel: d.resistanceLevel,
+            distanceMeters: d.distanceMeters,
+            elapsedSeconds: d.elapsedSeconds,
+          );
+    _readings.add(Reading(data, p == null ? null : _smoother.add(p, now)));
   }
 
   Future<void> dispose() async {

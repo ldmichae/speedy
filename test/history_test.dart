@@ -18,6 +18,7 @@ import 'package:indoor_cycling/ui/units_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/in_memory_json_store.dart';
+import 'fakes/stored_prefs.dart';
 
 RideRecord ride(DateTime at, {double? kcal}) => RideRecord(
       startedAt: at,
@@ -389,7 +390,7 @@ void main() {
       tester.view.physicalSize = const Size(900, 2200);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final c = ProviderContainer();
+      final c = ProviderContainer(overrides: [await storedPrefs()]);
       addTearDown(c.dispose);
       await tester.pumpWidget(UncontrolledProviderScope(
         container: c,
@@ -496,13 +497,10 @@ void main() {
     });
 
     test('stored unit choices are restored', () async {
-      SharedPreferences.setMockInitialValues(
-          {'rideUnits': 'imperial', 'bodyUnits': 'imperial'});
-      final c = ProviderContainer();
+      final c = ProviderContainer(overrides: [
+        await storedPrefs({'rideUnits': 'imperial', 'bodyUnits': 'imperial'})
+      ]);
       addTearDown(c.dispose);
-      c.read(rideUnitsProvider);
-      c.read(bodyUnitsProvider);
-      await settle();
 
       expect(c.read(rideUnitsProvider), UnitSystem.imperial);
       expect(c.read(bodyUnitsProvider), UnitSystem.imperial);
@@ -510,11 +508,12 @@ void main() {
   });
 
   group('rider profile preferences', () {
-    Future<ProviderContainer> openPrefs(WidgetTester tester) async {
+    Future<ProviderContainer> openPrefs(WidgetTester tester,
+        [Map<String, Object> stored = const {}]) async {
       tester.view.physicalSize = const Size(900, 1800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final c = ProviderContainer();
+      final c = ProviderContainer(overrides: [await storedPrefs(stored)]);
       addTearDown(c.dispose);
       await tester.pumpWidget(UncontrolledProviderScope(
         container: c,
@@ -558,17 +557,35 @@ void main() {
       expect(c.read(riderProfileProvider).heightCm, isNull);
     });
 
+    const storedProfile = <String, Object>{
+      'riderHeightCm': 170,
+      'riderWeightKg': 65.0,
+      'riderAge': 41,
+      'riderSex': 'male',
+    };
+
+    testWidgets('opened first, the form shows the stored profile, and an edit '
+        'keeps the rest', (tester) async {
+      String textOf(WidgetTester tester, String label) => tester
+          .widget<TextField>(find.widgetWithText(TextField, label))
+          .controller!
+          .text;
+      final c = await openPrefs(tester, storedProfile);
+      expect(textOf(tester, 'Height'), '170');
+      expect(textOf(tester, 'Weight'), '65');
+
+      await tester.enterText(find.widgetWithText(TextField, 'Age'), '42');
+      await tester.pumpAndSettle();
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getInt('riderAge'), 42);
+      expect(prefs.getInt('riderHeightCm'), 170);
+      expect(prefs.getDouble('riderWeightKg'), 65.0);
+      expect(c.read(riderProfileProvider).sex, Sex.male);
+    });
+
     test('a stored profile is restored', () async {
-      SharedPreferences.setMockInitialValues({
-        'riderHeightCm': 170,
-        'riderWeightKg': 65.0,
-        'riderAge': 41,
-        'riderSex': 'male',
-      });
-      final c = ProviderContainer();
+      final c = ProviderContainer(overrides: [await storedPrefs(storedProfile)]);
       addTearDown(c.dispose);
-      c.read(riderProfileProvider);
-      await settle();
 
       final p = c.read(riderProfileProvider);
       expect(p.heightCm, 170);

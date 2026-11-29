@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -90,8 +89,6 @@ class TrainerController extends Notifier<TrainerState> {
   StreamSubscription<Reading>? _dataSub;
   StreamSubscription<TrainerStatus>? _statusSub;
   DeviceScanner? _scanner;
-  double? _roadKph; // speed on the simulated road; null outside SIM
-  final _sinceReading = Stopwatch()..start();
 
   DeviceScanner get _scan =>
       _scanner ??= DeviceScanner(ref.read(bleTransportProvider));
@@ -142,7 +139,10 @@ class TrainerController extends Notifier<TrainerState> {
 
   Future<void> _connect(Trainer trainer) async {
     await _release();
-    final session = _session = TrainerSession(trainer);
+    final session = _session = TrainerSession(trainer,
+        riderKg: () => ref.read(riderProfileProvider).weightKg,
+        // A connected strap beats the trainer's own heart rate pass-through.
+        strapBpm: () => ref.read(heartRateControllerProvider).bpm);
     state = state.copyWith(
       status: TrainerStatus.connecting,
       deviceName: session.name,
@@ -166,42 +166,8 @@ class TrainerController extends Notifier<TrainerState> {
         state.copyWith(status: s, clearData: s == TrainerStatus.disconnected);
   }
 
-  void _onReading(Reading r) {
-    final d = r.data;
-    // A connected strap beats the trainer's own heart rate pass-through.
-    final strap = ref.read(heartRateControllerProvider).bpm;
-    // On a simulated road, speed comes from power, the road grade and
-    // momentum, as in Zwift: the trainer's flywheel speed would let virtual
-    // gears change it.
-    final grade = state.gradePercent;
-    final watts = d.powerWatts ?? state.latest?.powerWatts;
-    var speed = d.speedKph;
-    if (grade == null || watts == null) {
-      _roadKph = null;
-    } else {
-      final weight = ref.read(riderProfileProvider).weightKg;
-      // Capped so a gap in readings doesn't jump the rider down the road.
-      final dt = _roadKph == null
-          ? 0.0
-          : min(_sinceReading.elapsedMilliseconds / 1000, 2.0);
-      speed = _roadKph = nextSpeedKph(
-          _roadKph ?? d.speedKph ?? 0, watts, grade, dt,
-          massKg: weight == null ? 85 : weight + 10); // + bike and kit
-    }
-    _sinceReading.reset();
-    final data = strap == null && speed == d.speedKph
-        ? d
-        : BikeData(
-            powerWatts: d.powerWatts,
-            cadenceRpm: d.cadenceRpm,
-            speedKph: speed,
-            heartRate: strap ?? d.heartRate,
-            resistanceLevel: d.resistanceLevel,
-            distanceMeters: d.distanceMeters,
-            elapsedSeconds: d.elapsedSeconds,
-          );
-    state = state.copyWith(latest: data, smoothedPower: r.smoothedPower);
-  }
+  void _onReading(Reading r) =>
+      state = state.copyWith(latest: r.data, smoothedPower: r.smoothedPower);
 
   Future<void> setTarget(int watts) async {
     final w = TrainerSession.clampTarget(watts);
@@ -240,7 +206,8 @@ class TrainerController extends Notifier<TrainerState> {
 
   Future<void> _sendSimulation() async {
     try {
-      await _session?.setSimulation(state.gradePercent! + state.gearGrade);
+      await _session?.setSimulation(state.gradePercent!,
+          gearGrade: state.gearGrade);
     } catch (e) {
       state = state.copyWith(error: 'Could not set grade: $e');
     }
@@ -252,7 +219,6 @@ class TrainerController extends Notifier<TrainerState> {
   }
 
   Future<void> _release() async {
-    _roadKph = null;
     await _dataSub?.cancel();
     await _statusSub?.cancel();
     _dataSub = null;

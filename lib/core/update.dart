@@ -45,14 +45,17 @@ bool isNewer(String latest, String current) {
   return false;
 }
 
-/// The newer release than [current], or null if up to date. Throws on
-/// network errors.
+/// The newer release than [current], or null if up to date. Throws when it
+/// could not tell: offline, or GitHub refusing (a rate limit is a 403/429),
+/// so a failed check is never mistaken for "up to date".
 Future<AppUpdate?> checkForUpdate(String current, {http.Client? client}) async {
   final c = client ?? http.Client();
   try {
     final res = await c.get(Uri.parse(_latestRelease),
         headers: {'User-Agent': appUserAgent});
-    if (res.statusCode != 200) return null;
+    if (res.statusCode != 200) {
+      throw http.ClientException('Update check failed (${res.statusCode})');
+    }
     final u = parseRelease(jsonDecode(res.body) as Map<String, dynamic>);
     return u != null && isNewer(u.version, current) ? u : null;
   } finally {

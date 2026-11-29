@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fakes/in_memory_ble_transport.dart';
 import 'fakes/in_memory_json_store.dart';
+import 'fakes/stored_prefs.dart';
 
 /// A trainer that is simply "connected": no timers, nothing to dispose.
 class _ConnectedTrainer extends TrainerController {
@@ -31,11 +32,12 @@ void main() {
 
   Future<void> open(WidgetTester t, Size size,
       {bool expanded = true, bool connected = false}) async {
-    SharedPreferences.setMockInitialValues({'dockExpanded': expanded});
+    final prefs = await storedPrefs({'dockExpanded': expanded});
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     container = ProviderContainer(overrides: [
+      prefs,
       bleTransportProvider.overrideWithValue(InMemoryBleTransport()),
       if (connected) trainerControllerProvider.overrideWith(_ConnectedTrainer.new),
       rideHistoryStoreProvider.overrideWithValue(InMemoryJsonStore()),
