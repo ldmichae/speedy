@@ -12,6 +12,10 @@ bool get canSelfUpdate => Platform.isWindows;
 const _script = r'''
 param($ProcId, $Zip, $Dir, $Exe)
 Wait-Process -Id $ProcId -ErrorAction SilentlyContinue
+# Another instance (or a window-less leftover) locks the exe and DLLs, which
+# robocopy then skips, leaving a half-updated install.
+Get-Process | Where-Object Path -eq $Exe | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
 try {
   $stage = "$Zip.d"
   Expand-Archive -LiteralPath $Zip -DestinationPath $stage -Force
