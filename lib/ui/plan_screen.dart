@@ -8,6 +8,7 @@ import '../devices/trainer.dart';
 import 'format.dart';
 import 'layout.dart';
 import 'plan_controller.dart';
+import 'plan_import.dart';
 import 'recorder_controller.dart';
 import 'navigation.dart';
 import 'trainer_controller.dart';
@@ -30,13 +31,27 @@ class PlansScreen extends ConsumerWidget {
         .select((s) => s.status == TrainerStatus.connected));
     final ftp = ref.watch(ftpProvider);
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _edit(context, ref),
-        icon: const Icon(Icons.add),
-        label: const Text('New plan'),
-      ),
+      floatingActionButton: Column(mainAxisSize: MainAxisSize.min, children: [
+        FloatingActionButton.small(
+          heroTag: 'import-plan',
+          tooltip: 'Import workout (.zwo, .erg, .mrc)',
+          onPressed: () async {
+            final p = await pickWorkoutPlan(context);
+            if (p != null) ref.read(plansProvider.notifier).save(p);
+          },
+          child: const Icon(Icons.upload_file),
+        ),
+        const SizedBox(height: 12),
+        FloatingActionButton.extended(
+          heroTag: 'new-plan',
+          onPressed: () => _edit(context, ref),
+          icon: const Icon(Icons.add),
+          label: const Text('New plan'),
+        ),
+      ]),
       body: plans.isEmpty
-          ? const Center(child: Text('No plans yet. Make one to ride in ERG.'))
+          ? const Center(child: Text('No plans yet. Make one to ride in ERG, '
+              'or import a workout file.'))
           : ListView(padding: const EdgeInsets.only(top: 8, bottom: 88), children: [
               for (final p in plans)
                 ListTile(
