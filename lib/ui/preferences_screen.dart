@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +6,8 @@ import '../core/ride_export.dart';
 import '../core/rider_profile.dart';
 import '../core/units.dart';
 import 'app_palette.dart';
+import 'coach_controller.dart';
+import 'coach_screen.dart' show manageUsageUrl;
 import 'credits.dart';
 import 'layout.dart';
 import 'navigation.dart';
@@ -100,6 +103,39 @@ class PreferencesScreen extends ConsumerWidget {
       child: _FtpField(),
     );
 
+    final vendor = ref.watch(coachVendorProvider);
+    final coach = _Section(
+      title: 'AI coach',
+      description: switch (vendor) {
+        CoachVendor.chatgpt => 'Needs a paid ChatGPT plan (Go, Plus, Pro or '
+            'Business); the free plan can sign in but cannot be used for the '
+            'coach. Questions count toward your plan usage: on Plus that is the '
+            'same five-hour limit ChatGPT itself uses, shared with other apps. '
+            'Nothing extra is charged.\n\n'
+            'Summaries of your saved rides are sent to OpenAI when you ask a '
+            'question. Your sign-in is kept in the system keychain.',
+        CoachVendor.claude => 'Needs an Anthropic API account '
+            '(console.anthropic.com) with prepaid credit. This is separate '
+            'from Claude.ai plans: Free, Pro and Max subscriptions do not pay '
+            'for it. You pay per question, usually a few cents.\n\n'
+            'Summaries of your saved rides are sent to Anthropic when you ask '
+            'a question. The key is kept in the system keychain.',
+      },
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SegmentedButton<CoachVendor>(
+          segments: [
+            for (final v in CoachVendor.values)
+              ButtonSegment(value: v, label: Text(v.label)),
+          ],
+          selected: {vendor},
+          onSelectionChanged: (s) =>
+              ref.read(coachVendorProvider.notifier).set(s.first),
+        ),
+        const SizedBox(height: 16),
+        vendor == CoachVendor.claude ? const _ApiKeyField() : const _ChatGptSignIn(),
+      ]),
+    );
+
     final developer = _Section(
       title: 'Developer',
       description: 'Ride without a trainer: a simulated one produces '
@@ -139,12 +175,12 @@ class PreferencesScreen extends ConsumerWidget {
                   if (wide)
                     // Short settings on the left, the longer profile form on the right.
                     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Expanded(child: stack([appearance, recording, training, updatesSection, supportSection, creditsSection, developer])),
+                      Expanded(child: stack([appearance, recording, training, if (!kIsWeb) coach, updatesSection, supportSection, creditsSection, developer])),
                       const SizedBox(width: 24),
                       Expanded(child: stack([units, profile])),
                     ])
                   else
-                    stack([appearance, recording, training, units, profile, updatesSection, supportSection, creditsSection, developer]),
+                    stack([appearance, recording, training, if (!kIsWeb) coach, units, profile, updatesSection, supportSection, creditsSection, developer]),
                 ],
               ),
             ),
@@ -155,6 +191,174 @@ class PreferencesScreen extends ConsumerWidget {
   }
 }
 
+
+/// Sign in or out of ChatGPT for the coach.
+class _ChatGptSignIn extends ConsumerStatefulWidget {
+  const _ChatGptSignIn();
+
+  @override
+  ConsumerState<_ChatGptSignIn> createState() => _ChatGptSignInState();
+}
+
+class _ChatGptSignInState extends ConsumerState<_ChatGptSignIn> {
+  bool _busy = false;
+  String? _note;
+
+  Future<void> _run(Future<String?> Function() action) async {
+    setState(() {
+      _busy = true;
+      _note = null;
+    });
+    String? note;
+    try {
+      note = await action();
+    } catch (e) {
+      note = '$e'.replaceFirst('Bad state: ', '');
+    }
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _note = note;
+      });
+    }
+  }
+
+  Future<String?> _signIn() async {
+    final hadPlan = ref.read(chatGptSessionProvider).value?.planUsage == true;
+    final stored = await ref.read(chatGptSessionProvider.notifier).signIn();
+    final s = ref.read(chatGptSessionProvider).value;
+    if (s != null && s.planUsage && !hadPlan && mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text("You're using your ChatGPT plan"),
+          content: const Text('Questions you ask the coach count toward your '
+              'ChatGPT plan usage. You can see and limit that usage in ChatGPT settings.'),
+          actions: [
+            FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Got it')),
+          ],
+        ),
+      );
+    }
+    if (!stored) return 'Could not save to the system keychain; you stay signed in until the app closes.';
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.watch(chatGptSessionProvider).value;
+    final theme = Theme.of(context);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (s == null)
+        FilledButton.icon(
+          onPressed: _busy ? null : () => _run(_signIn),
+          icon: const Icon(Icons.login),
+          label: const Text('Continue with ChatGPT'),
+        )
+      else ...[
+        Text('Signed in${s.email == null ? '' : ' as ${s.email}'}.'),
+        if (!s.planUsage) ...[
+          const SizedBox(height: 8),
+          const Text("You didn't allow the app to use your ChatGPT plan, so the coach can't answer."),
+          const SizedBox(height: 8),
+          FilledButton(
+            onPressed: _busy ? null : () => _run(_signIn),
+            child: const Text('Continue with ChatGPT again'),
+          ),
+        ],
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, children: [
+          OutlinedButton(
+            onPressed: _busy
+                ? null
+                : () => _run(() async => await ref.read(chatGptSessionProvider.notifier).signOut()
+                    ? null
+                    : 'Signed out here, but OpenAI did not confirm it. You can also '
+                        'disconnect the app in ChatGPT settings.'),
+            child: const Text('Sign out'),
+          ),
+          TextButton(
+            onPressed: () => ref.read(urlOpenerProvider)(Uri.parse(manageUsageUrl)),
+            child: const Text('Manage usage'),
+          ),
+        ]),
+      ],
+      if (_busy) ...[
+        const SizedBox(height: 8),
+        Text('Finish signing in in your browser…', style: theme.textTheme.bodySmall),
+      ],
+      if (_note != null) ...[
+        const SizedBox(height: 8),
+        Text(_note!, style: TextStyle(color: theme.colorScheme.error)),
+      ],
+    ]);
+  }
+}
+
+/// Paste, replace or remove the Anthropic key. The saved key is never shown.
+class _ApiKeyField extends ConsumerStatefulWidget {
+  const _ApiKeyField();
+
+  @override
+  ConsumerState<_ApiKeyField> createState() => _ApiKeyFieldState();
+}
+
+class _ApiKeyFieldState extends ConsumerState<_ApiKeyField> {
+  final _c = TextEditingController();
+  String? _note;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  Future<void> _set(String? key) async {
+    final stored = await ref.read(apiKeyProvider.notifier).set(key);
+    if (!mounted) return;
+    _c.clear();
+    setState(() => _note = stored
+        ? null
+        : 'Could not save to the system keychain; the key works until the app closes.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final saved = ref.watch(apiKeyProvider).value != null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+          child: TextField(
+            key: const Key('apiKey'),
+            controller: _c,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            decoration: InputDecoration(
+              labelText: saved ? 'Key saved. Paste a new one to replace it' : 'Anthropic API key',
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (v) => _set(v),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton(
+          onPressed: _c.text.trim().isEmpty ? null : () => _set(_c.text),
+          child: const Text('Save'),
+        ),
+        if (saved) ...[
+          const SizedBox(width: 8),
+          TextButton(onPressed: () => _set(null), child: const Text('Remove')),
+        ],
+      ]),
+      if (_note != null) ...[
+        const SizedBox(height: 8),
+        Text(_note!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      ],
+    ]);
+  }
+}
 
 class _FtpField extends ConsumerStatefulWidget {
   const _FtpField();

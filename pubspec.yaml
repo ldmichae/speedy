@@ -7,6 +7,7 @@ environment:
   sdk: ">=3.4.0 <4.0.0"
 
 dependencies:
+  crypto: ^3.0.8
   file_picker: ^13.3.3
   flutter:
     sdk: flutter
@@ -14,6 +15,7 @@ dependencies:
   flutter_riverpod: ^2.6.1
   # Pin to the version pub resolves once it works for you.
   flutter_scene: ^0.24.3
+  flutter_secure_storage: ^11.2.0
   http: ^1.6.0
   image: ^4.13.0
   latlong2: ^0.10.1

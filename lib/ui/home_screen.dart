@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../devices/trainer.dart';
+import 'coach_screen.dart';
 import 'connect_view.dart';
 import 'dashboard_view.dart';
 import 'compete_screen.dart';
@@ -41,6 +42,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         AppPage.compete => const CompeteScreen(),
         AppPage.plans => const PlansScreen(),
         AppPage.history => const HistoryScreen(),
+        AppPage.coach => const CoachScreen(),
         AppPage.preferences => const PreferencesScreen(),
       };
 
@@ -163,9 +165,9 @@ class _Dock extends ConsumerWidget {
       minWidth: dockCollapsedWidth,
       minExtendedWidth: dockExpandedWidth,
       labelType: NavigationRailLabelType.none,
-      selectedIndex: page.index,
+      selectedIndex: AppPage.shown.indexOf(page),
       onDestinationSelected: (i) =>
-          ref.read(pageProvider.notifier).state = AppPage.values[i],
+          ref.read(pageProvider.notifier).state = AppPage.shown[i],
       leading: Padding(
         padding: const EdgeInsets.only(top: 8, bottom: 8),
         child: expanded
@@ -184,7 +186,7 @@ class _Dock extends ConsumerWidget {
             : toggle,
       ),
       destinations: [
-        for (final p in AppPage.values)
+        for (final p in AppPage.shown)
           NavigationRailDestination(
             icon: Tooltip(message: p.label, child: Icon(p.icon)),
             selectedIcon: Tooltip(message: p.label, child: Icon(p.selectedIcon)),
@@ -203,9 +205,9 @@ class _DockDrawer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final page = ref.watch(pageProvider);
     return NavigationDrawer(
-      selectedIndex: page.index,
+      selectedIndex: AppPage.shown.indexOf(page),
       onDestinationSelected: (i) {
-        ref.read(pageProvider.notifier).state = AppPage.values[i];
+        ref.read(pageProvider.notifier).state = AppPage.shown[i];
         Navigator.of(context).pop(); // close the drawer
       },
       children: [
@@ -214,7 +216,7 @@ class _DockDrawer extends ConsumerWidget {
           child: Text('Indoor Cycling',
               style: Theme.of(context).textTheme.titleMedium),
         ),
-        for (final p in AppPage.values)
+        for (final p in AppPage.shown)
           NavigationDrawerDestination(
             icon: Icon(p.icon),
             selectedIcon: Icon(p.selectedIcon),

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,12 +14,17 @@ enum AppPage {
   compete('Compete', Icons.emoji_events_outlined, Icons.emoji_events),
   plans('Plans', Icons.list_alt_outlined, Icons.list_alt),
   history('History', Icons.history, Icons.history),
+  coach('Coach', Icons.chat_bubble_outline, Icons.chat_bubble),
   preferences('Preferences', Icons.settings_outlined, Icons.settings);
 
   const AppPage(this.label, this.icon, this.selectedIcon);
   final String label;
   final IconData icon;
   final IconData selectedIcon;
+
+  /// The pages the dock offers. No coach on web: a browser would expose the key.
+  static List<AppPage> get shown =>
+      [for (final p in values) if (!(kIsWeb && p == coach)) p];
 }
 
 /// The page showing in the main area. Starting a ride from Routes, Plans or
