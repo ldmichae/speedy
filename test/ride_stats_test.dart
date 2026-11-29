@@ -12,10 +12,11 @@ void main() {
   group('RideStats', () {
     test('time, distance and average power', () {
       final stats = RideStats.of(const [
-        RideSample(t: 0, power: 100, speed: 99), // first speed has no interval
-        RideSample(t: 50, power: 200, speed: 36),
-        RideSample(t: 100, speed: 36), // coasting: no power
+        RideSample(t: 0, power: 100, speed: 99, heartRate: 120), // first speed has no interval
+        RideSample(t: 50, power: 200, speed: 36, heartRate: 140),
+        RideSample(t: 100, speed: 36), // coasting: no power, strap dropped
       ]);
+      expect(stats.avgHeartRate, 130);
       expect(stats.duration, const Duration(seconds: 100));
       expect(stats.distanceMeters, closeTo(1000, 0.001)); // 10 m/s for 100 s
       expect(stats.distanceKm, closeTo(1.0, 1e-6));

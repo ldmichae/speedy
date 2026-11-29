@@ -117,7 +117,7 @@ void main() {
 
     test('elapsed time is a tile, not part of the Record bar', () {
       expect(allKinds(standard), contains(TileKind.time));
-      expect(standard.unplaced, [TileKind.powerNow, TileKind.route]);
+      expect(standard.unplaced, [TileKind.powerNow, TileKind.avgHeartRate, TileKind.lapPower, TileKind.route]);
     });
 
     test('before recording: only the left side has anything to show', () {
@@ -375,13 +375,14 @@ void main() {
       final l = standard.showInstead(TileKind.cadence, TileKind.powerNow);
       expect(allKinds(l), contains(TileKind.powerNow));
       expect(allKinds(l), isNot(contains(TileKind.cadence)));
-      expect(l.unplaced, [TileKind.cadence, TileKind.route]);
+      expect(l.unplaced, [TileKind.cadence, TileKind.avgHeartRate, TileKind.lapPower, TileKind.route]);
     });
 
     test('remove and add', () {
       var l = standard.remove(TileKind.speed);
       expect(allKinds(l), isNot(contains(TileKind.speed)));
-      expect(l.unplaced, [TileKind.powerNow, TileKind.speed, TileKind.route]);
+      expect(l.unplaced, [TileKind.powerNow, TileKind.speed, TileKind.avgHeartRate, TileKind.lapPower,
+          TileKind.route]);
 
       l = l.add(TileKind.speed);
       expect(l.sideOf(TileKind.speed), isNotNull);
