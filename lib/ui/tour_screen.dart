@@ -69,9 +69,8 @@ class ToursScreen extends ConsumerWidget {
           fetchElevationOnSave: false),
     ));
     if (stage == null) return;
-    final tour = Tour(DateTime.now().millisecondsSinceEpoch.toString(),
+    final tour = await ref.read(toursProvider.notifier).create(
         name.trim().isEmpty ? 'Untitled tour' : name.trim(), [stage]);
-    await ref.read(toursProvider.notifier).upsert(tour);
     if (context.mounted) {
       await Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => TourScreen(tourId: tour.id)));
@@ -92,9 +91,8 @@ class ToursScreen extends ConsumerWidget {
         MaterialPageRoute(builder: (_) => TourSplitScreen(route: route)));
     if (choice == null) return;
     final (name, cuts) = choice;
-    final tour = Tour(DateTime.now().millisecondsSinceEpoch.toString(),
+    final tour = await ref.read(toursProvider.notifier).create(
         name.trim().isEmpty ? route.name : name.trim(), route.splitAt(cuts));
-    await ref.read(toursProvider.notifier).upsert(tour);
     if (context.mounted) {
       await Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => TourScreen(tourId: tour.id)));
@@ -168,7 +166,7 @@ class TourScreen extends ConsumerWidget {
       ),
     ));
     if (stage == null) return;
-    await ref.read(toursProvider.notifier).upsert(tour.withAddedStage(stage));
+    await ref.read(toursProvider.notifier).addStage(tour.id, stage);
   }
 
   Future<void> _editStage(
@@ -184,10 +182,7 @@ class TourScreen extends ConsumerWidget {
       ),
     ));
     if (stage == null) return;
-    // Read the tour again: it may have changed while the editor was open.
-    final now = ref.read(toursProvider.notifier).byId(tour.id);
-    if (now == null || i >= now.stageCount) return;
-    await ref.read(toursProvider.notifier).upsert(now.withStage(i, stage));
+    await ref.read(toursProvider.notifier).replaceStage(tour.id, i, stage);
   }
 
   void _ride(
@@ -227,10 +222,8 @@ class TourScreen extends ConsumerWidget {
             icon: const Icon(Icons.upload_file),
             onPressed: () async {
               final s = await pickGpxRoute(context);
-              if (s == null) return;
-              final now = ref.read(toursProvider.notifier).byId(tour.id);
-              if (now != null) {
-                await ref.read(toursProvider.notifier).upsert(now.withAddedStage(s));
+              if (s != null) {
+                await ref.read(toursProvider.notifier).addStage(tour.id, s);
               }
             },
           ),
@@ -314,7 +307,7 @@ class TourScreen extends ConsumerWidget {
                 ? null
                 : () => ref
                     .read(toursProvider.notifier)
-                    .upsert(tour.withoutStage(i)),
+                    .removeStage(tour.id, i),
           ),
       ]),
     );

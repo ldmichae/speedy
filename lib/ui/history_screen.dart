@@ -99,8 +99,7 @@ Future<bool> confirmAndDeleteRide(
   );
   if (confirmed != true) return false;
   try {
-    await ref.read(rideHistoryStoreProvider).delete(ride.id);
-    ref.invalidate(rideHistoryProvider);
+    await ref.read(rideHistoryProvider.notifier).delete(ride.id);
     return true;
   } catch (e) {
     messenger.showSnackBar(SnackBar(content: Text('Could not delete: $e')));

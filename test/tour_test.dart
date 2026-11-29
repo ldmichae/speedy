@@ -209,6 +209,34 @@ void main() {
       c.read(recorderProvider.notifier).discard();
     });
 
+    test('stage edits go on top of the tour as it is now', () async {
+      final c = make();
+      await c.read(toursProvider.future);
+      final tours = c.read(toursProvider.notifier);
+      final t = await tours.create('T', tour.stages);
+      Tour now() => tours.byId(t.id)!;
+
+      // While an editor is open: a stage is ticked off, elevation loads.
+      await tours.markCompleted(t.id, 0);
+      await tours.setStageElevation(t.id, 1, ele(0, 10));
+
+      await tours.addStage(t.id, stage('S4', 0.03));
+      expect(now().stageCount, 4);
+      expect(now().completed, {0});
+      expect(now().stage(1).elevation, isNotNull);
+
+      // A stage handed back unchanged keeps the elevation loaded meanwhile.
+      await tours.replaceStage(t.id, 1, t.stage(1));
+      expect(now().stage(1).elevation, isNotNull);
+      await tours.replaceStage(t.id, 1, stage('new', 0.05));
+      expect(now().stage(1).name, 'new');
+      expect(now().stage(1).elevation, isNull);
+
+      await tours.removeStage(t.id, 3);
+      expect(now().stageCount, 3);
+      expect(now().completed, {0});
+    });
+
     test('a stage whose tick-off fails to save is tried again', () async {
       final c = make();
       await c.read(toursProvider.future);

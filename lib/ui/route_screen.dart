@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../core/elevation.dart';
 import '../core/route.dart';
+import '../core/route_draft.dart';
 import '../core/units.dart';
 import '../core/route_service.dart';
 import '../devices/trainer.dart';
@@ -127,14 +128,6 @@ class RoutesScreen extends ConsumerWidget {
   }
 }
 
-/// One stretch between two clicked points. [path] is null while it loads.
-class _Leg {
-  _Leg(this.from, this.to);
-  final LatLng from, to;
-  List<LatLng>? path;
-  bool snapped = true;
-}
-
 /// Click the map to add waypoints; each stretch snaps to roads. Pops the
 /// finished [SavedRoute].
 class RouteEditor extends ConsumerStatefulWidget {
@@ -150,8 +143,8 @@ class RouteEditor extends ConsumerStatefulWidget {
   final String title;
   final String initialName;
 
-  /// Edits this route: its waypoints are placed and its legs re-snapped. Until
-  /// a point is added, undone or cleared, the saved path and elevation stand.
+  /// Edits this route: see [RouteDraft]. Its saved road between waypoints
+  /// stays; elevation stands until a point is added, undone or cleared.
   final SavedRoute? initial;
 
   /// Pre-places the first point (a tour stage continues where the last ended).
@@ -167,85 +160,27 @@ class RouteEditor extends ConsumerStatefulWidget {
 
 class _RouteEditorState extends ConsumerState<RouteEditor> {
   late final _name = TextEditingController(text: widget.initialName);
-  final _points = <LatLng>[];
-  final _legs = <_Leg>[];
+  late final _draft = RouteDraft(ref.read(routeSnapperProvider),
+      initial: widget.initial, startAt: widget.startAt);
 
-  @override
-  void initState() {
-    super.initState();
-    final r = widget.initial;
-    if (r != null) {
-      _points.addAll(r.waypoints);
-      _elevation = r.elevation;
-      for (var i = 1; i < _points.length; i++) {
-        final leg = _Leg(_points[i - 1], _points[i]);
-        _legs.add(leg);
-        _snap(leg);
-      }
-    } else if (widget.startAt != null) {
-      _points.add(widget.startAt!);
-    }
-  }
-
-  /// False while an edited route is still exactly as saved.
-  bool _dirty = false;
-
-  ElevationProfile? _elevation;
   bool _elevLoading = false;
   String? _elevError;
 
-  bool get _loading => _dirty && _legs.any((l) => l.path == null);
-  bool get _anyStraight => _dirty && _legs.any((l) => !l.snapped);
-  List<LatLng> get _path => !_dirty && widget.initial != null
-      ? widget.initial!.path
-      : [
-          for (final (i, l) in _legs.indexed)
-            ...(l.path ?? [l.from, l.to]).skip(i == 0 ? 0 : 1),
-        ];
-
   Future<void> _add(LatLng p) async {
-    setState(() {
-      _dirty = true;
-      _elevation = null;
-      _points.add(p);
-      if (_points.length > 1) _legs.add(_Leg(_points[_points.length - 2], p));
-    });
-    if (_legs.isEmpty) return;
-    await _snap(_legs.last);
+    final snapped =
+        _draft.add(p, profile: ref.read(roadProfileProvider));
+    setState(() {});
+    await snapped;
+    if (mounted) setState(() {});
   }
 
-  Future<void> _snap(_Leg leg) async {
-    final profile = ref.read(roadProfileProvider);
-    final (path, ok) = await snapOrStraight(
-        ref.read(routeSnapperProvider), leg.from, leg.to,
-        profile: profile);
-    if (!mounted || !_legs.contains(leg)) return; // undone meanwhile
-    setState(() {
-      leg.path = path;
-      leg.snapped = ok;
-    });
-  }
+  void _undo() => setState(_draft.undo);
 
-  void _undo() => setState(() {
-        if (_points.isEmpty) return;
-        _dirty = true;
-        _elevation = null;
-        _points.removeLast();
-        if (_legs.isNotEmpty) _legs.removeLast();
-      });
+  void _clear() => setState(_draft.clear);
 
-  void _clear() => setState(() {
-        _dirty = true;
-        _elevation = null;
-        _points.clear();
-        _legs.clear();
-      });
-
-  SavedRoute _draft() {
+  SavedRoute _route() {
     final name = _name.text.trim();
-    // About 5 m of detail is plenty and keeps long routes small to store.
-    return SavedRoute(name.isEmpty ? 'Untitled route' : name, List.of(_points),
-        simplifyPath(_path));
+    return _draft.toRoute(name.isEmpty ? 'Untitled route' : name);
   }
 
   /// Looks up heights for the drawn path; a failure is shown, not fatal.
@@ -255,8 +190,8 @@ class _RouteEditorState extends ConsumerState<RouteEditor> {
       _elevError = null;
     });
     try {
-      final e = await ref.read(elevationServiceProvider).profile(_draft());
-      if (mounted) setState(() => _elevation = e);
+      final e = await ref.read(elevationServiceProvider).profile(_route());
+      if (mounted) setState(() => _draft.elevation = e);
     } on ElevationRateLimited catch (e) {
       if (mounted) {
         setState(() => _elevError = 'The free elevation service is busy. Try '
@@ -274,18 +209,20 @@ class _RouteEditorState extends ConsumerState<RouteEditor> {
   }
 
   Future<void> _save() async {
-    if (widget.fetchElevationOnSave && _elevation == null && !_elevLoading) {
+    if (widget.fetchElevationOnSave &&
+        _draft.elevation == null &&
+        !_elevLoading) {
       await _loadElevation();
     }
     if (!mounted) return;
-    Navigator.of(context).pop(_draft().withElevation(_elevation));
+    Navigator.of(context).pop(_route());
   }
 
   @override
   Widget build(BuildContext context) {
-    final path = _path;
+    final path = _draft.path;
     final length = path.length < 2 ? 0.0 : pathLength(path);
-    final canSave = _points.length >= 2 && !_loading && !_elevLoading;
+    final canSave = _draft.complete && !_elevLoading;
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
@@ -316,7 +253,7 @@ class _RouteEditorState extends ConsumerState<RouteEditor> {
               ...mapBaseLayers(ref),
               if (path.length >= 2) PolylineLayer(polylines: [routeLine(path)]),
               MarkerLayer(markers: [
-                for (final (i, p) in _points.indexed)
+                for (final (i, p) in _draft.points.indexed)
                   Marker(
                     point: p,
                     width: 24,
@@ -369,40 +306,40 @@ class _RouteEditorState extends ConsumerState<RouteEditor> {
               ),
               const SizedBox(width: 12),
               Text(
-                  _loading
+                  _draft.loading
                       ? 'Snapping…'
                       : routeDistanceText(length, ref.watch(rideUnitsProvider)),
                   style: Theme.of(context).textTheme.titleMedium),
               IconButton(
                 tooltip: 'Undo last point',
                 icon: const Icon(Icons.undo),
-                onPressed: _points.isEmpty ? null : _undo,
+                onPressed: _draft.points.isEmpty ? null : _undo,
               ),
               IconButton(
                 tooltip: 'Clear',
                 icon: const Icon(Icons.delete_sweep_outlined),
-                onPressed: _points.isEmpty ? null : _clear,
+                onPressed: _draft.points.isEmpty ? null : _clear,
               ),
             ]),
             Text(
-              _points.isEmpty
+              _draft.points.isEmpty
                   ? 'Click the map to place the start, then each turn or '
                       'destination. Segments follow roads.'
-                  : _anyStraight
+                  : _draft.anyStraight
                       ? 'Some segments could not snap to roads and are drawn '
                           'straight. Undo and try again, or keep them.'
-                      : '${_points.length} points',
+                      : '${_draft.points.length} points',
               style: Theme.of(context)
                   .textTheme
                   .bodySmall
-                  ?.copyWith(color: _anyStraight ? scheme.error : null),
+                  ?.copyWith(color: _draft.anyStraight ? scheme.error : null),
             ),
-            if (_elevation != null) ...[
+            if (_draft.elevation != null) ...[
               const SizedBox(height: 8),
-              ElevationChart(profile: _elevation!, height: 90),
-              Text(elevationSummary(_elevation!, ref.watch(rideUnitsProvider)),
+              ElevationChart(profile: _draft.elevation!, height: 90),
+              Text(elevationSummary(_draft.elevation!, ref.watch(rideUnitsProvider)),
                   style: Theme.of(context).textTheme.bodySmall),
-            ] else if (_points.length >= 2 && !_loading)
+            ] else if (_draft.points.length >= 2 && !_draft.loading)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(

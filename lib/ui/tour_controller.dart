@@ -1,9 +1,11 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/elevation.dart';
 import '../core/json_store.dart';
+import '../core/route.dart';
 import '../core/route_service.dart';
 import '../core/tour.dart';
 import 'elevation_service.dart';
@@ -40,6 +42,41 @@ class ToursController extends AsyncNotifier<List<Tour>> {
     await ref.read(tourStoreProvider).save(t.id, jsonEncode(t.toJson()));
     final i = _tours.indexWhere((x) => x.id == t.id);
     state = AsyncData(i < 0 ? [..._tours, t] : ([..._tours]..[i] = t));
+  }
+
+  // Every edit below goes on top of the tour as it is now, never a copy a
+  // screen held: elevation may have loaded, or a ride ticked a stage off,
+  // while an editor was open.
+
+  /// Makes and saves a new tour of [stages].
+  Future<Tour> create(String name, List<SavedRoute> stages) async {
+    final t = Tour(DateTime.now().millisecondsSinceEpoch.toString(), name, stages);
+    await upsert(t);
+    return t;
+  }
+
+  Future<void> addStage(String id, SavedRoute stage) async {
+    final t = byId(id);
+    if (t != null) await upsert(t.withAddedStage(stage));
+  }
+
+  /// Replaces stage [index]. A stage handed back unchanged without elevation
+  /// keeps any that loaded meanwhile.
+  Future<void> replaceStage(String id, int index, SavedRoute stage) async {
+    final t = byId(id);
+    if (t == null || index >= t.stageCount) return;
+    final now = t.stage(index);
+    final keep = stage.elevation == null &&
+        now.elevation != null &&
+        listEquals(stage.path, now.path);
+    await upsert(t.withStage(
+        index, keep ? stage.withElevation(now.elevation) : stage));
+  }
+
+  Future<void> removeStage(String id, int index) async {
+    final t = byId(id);
+    if (t == null || index >= t.stageCount || t.stageCount == 1) return;
+    await upsert(t.withoutStage(index));
   }
 
   Future<void> delete(String id) async {

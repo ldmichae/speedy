@@ -59,6 +59,23 @@ void main() {
       expect(rides.map((r) => r.startedAt),
           [DateTime(2026, 11, 9), DateTime(2026, 11, 1)]);
     });
+
+    test('adds and deletes rides, and the list follows', () async {
+      final store = storeWith([ride(DateTime(2026, 11, 1))]);
+      final c = ProviderContainer(
+          overrides: [rideHistoryStoreProvider.overrideWithValue(store)]);
+      addTearDown(c.dispose);
+      final history = c.read(rideHistoryProvider.notifier);
+      await c.read(rideHistoryProvider.future);
+
+      final added = ride(DateTime(2026, 11, 9));
+      await history.add(added);
+      expect((await c.read(rideHistoryProvider.future)).first.id, added.id);
+
+      await history.delete(added.id);
+      expect(await c.read(rideHistoryProvider.future), hasLength(1));
+      expect(store.rides.keys, isNot(contains(added.id)));
+    });
   });
 
   group('saving a ride', () {
