@@ -11,17 +11,20 @@ Future<Map<String, String>> stravaSignIn(Uri Function(Uri redirect) authorizeUrl
     loopbackSignIn(authorizeUrl, service: 'Strava');
 
 /// Opens a sign-in page in the browser and waits for it to redirect back to
-/// a one-shot server on 127.0.0.1 at [path]. Returns the redirect's query
-/// (`code`, `state`, ... or `error`); the caller checks it. Throws if the
-/// rider does not finish within five minutes.
+/// a one-shot server on this machine at [path]. [host] is how the redirect
+/// names it: 127.0.0.1, or localhost where a service only allows that.
+/// Returns the redirect's query (`code`, `state`, ... or `error`); the
+/// caller checks it. Throws if the rider does not finish within five minutes.
 Future<Map<String, String>> loopbackSignIn(
   Uri Function(Uri redirect) authorizeUrl, {
   required String service,
   String path = '/',
+  String host = '127.0.0.1',
 }) async {
+  // Browsers may try ::1 first for "localhost", then fall back to 127.0.0.1.
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   try {
-    final url = authorizeUrl(Uri.parse('http://127.0.0.1:${server.port}$path'));
+    final url = authorizeUrl(Uri.parse('http://$host:${server.port}$path'));
     if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
       throw StateError('Could not open the browser.');
     }

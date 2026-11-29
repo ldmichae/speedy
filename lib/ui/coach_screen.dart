@@ -12,6 +12,7 @@ const manageUsageUrl = 'https://chatgpt.com/settings/usage';
 /// (Claude messages, OpenAI Responses items). Tool calls, tool results and
 /// reasoning are hidden. Null when there is nothing to show.
 String? visibleText(Map<String, Object?> m) {
+  if (m['role'] == 'tool') return null; // a chat-completions tool result
   final c = m['content'];
   if (c is String) return c;
   if (c is! List) return null;
@@ -50,16 +51,18 @@ class _CoachScreenState extends ConsumerState<CoachScreen> {
   @override
   Widget build(BuildContext context) {
     final vendor = ref.watch(coachVendorProvider);
-    final cred = vendor == CoachVendor.claude
-        ? ref.watch(apiKeyProvider)
-        : ref.watch(chatGptSessionProvider);
+    final cred = switch (vendor) {
+      CoachVendor.claude => ref.watch(apiKeyProvider),
+      CoachVendor.openrouter => ref.watch(openRouterKeyProvider),
+      CoachVendor.chatgpt => ref.watch(chatGptSessionProvider),
+    };
     final s = ref.watch(coachProvider);
     final theme = Theme.of(context);
     void openUsage() => ref.read(urlOpenerProvider)(Uri.parse(manageUsageUrl));
 
     if (cred.isLoading) return const Center(child: CircularProgressIndicator());
     final session = vendor == CoachVendor.chatgpt ? cred.value as ChatGptSession? : null;
-    final ready = vendor == CoachVendor.claude ? cred.value != null : session?.planUsage == true;
+    final ready = vendor == CoachVendor.chatgpt ? session?.planUsage == true : cred.value != null;
     if (!ready) {
       return Center(
         child: Padding(
@@ -73,15 +76,19 @@ class _CoachScreenState extends ConsumerState<CoachScreen> {
                     'You signed in without letting the app use your ChatGPT plan.',
                   CoachVendor.chatgpt => 'The coach can use a paid ChatGPT plan '
                       '(Go, Plus, Pro or Business). The free plan is not supported.',
+                  CoachVendor.openrouter => 'The coach can use an OpenRouter account, '
+                      'including its free models.',
                 },
                 textAlign: TextAlign.center),
             const SizedBox(height: 16),
             FilledButton(
               onPressed: () =>
                   ref.read(pageProvider.notifier).state = AppPage.preferences,
-              child: Text(vendor == CoachVendor.claude
-                  ? 'Add a key in Preferences'
-                  : 'Continue with ChatGPT in Preferences'),
+              child: Text(switch (vendor) {
+                CoachVendor.claude => 'Add a key in Preferences',
+                CoachVendor.chatgpt => 'Continue with ChatGPT in Preferences',
+                CoachVendor.openrouter => 'Connect OpenRouter in Preferences',
+              }),
             ),
           ]),
         ),

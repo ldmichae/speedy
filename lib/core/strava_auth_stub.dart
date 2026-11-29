@@ -7,5 +7,6 @@ Future<Map<String, String>> loopbackSignIn(
   Uri Function(Uri redirect) authorizeUrl, {
   required String service,
   String path = '/',
+  String host = '127.0.0.1',
 }) async =>
     throw UnsupportedError('$service sign-in is not available in the browser.');

@@ -9,6 +9,7 @@ import '../core/coach_client.dart';
 import '../core/coach_tools.dart';
 import '../core/loopback_sign_in.dart';
 import '../core/openai_client.dart';
+import '../core/openrouter.dart';
 import '../core/prefs.dart';
 import 'plan_controller.dart';
 import 'ride_history_provider.dart';
@@ -42,8 +43,9 @@ Future<bool> _writeSecret(Ref ref, String key, String? value) async {
 
 /// Which service answers the coach's questions.
 enum CoachVendor {
-  claude('Claude (API key)'),
-  chatgpt('ChatGPT (sign in)');
+  chatgpt('ChatGPT'),
+  openrouter('OpenRouter'),
+  claude('Claude');
 
   const CoachVendor(this.label);
   final String label;
@@ -68,11 +70,50 @@ class CoachVendorController extends PersistedNotifier<CoachVendor> {
   void set(CoachVendor v) => put(v);
 }
 
-final apiKeyProvider = AsyncNotifierProvider<ApiKeyController, String?>(ApiKeyController.new);
-
 /// The rider's Anthropic API key.
+final apiKeyProvider = AsyncNotifierProvider<ApiKeyController, String?>(
+    () => ApiKeyController('anthropicApiKey'));
+
+/// The key OpenRouter's sign-in gave the app, on the rider's account.
+final openRouterKeyProvider = AsyncNotifierProvider<ApiKeyController, String?>(
+    () => ApiKeyController('openrouterApiKey'));
+
+/// Opens OpenRouter's sign-in and waits for its redirect; replaced in tests.
+/// OpenRouter documents localhost (any port) for desktop apps, not 127.0.0.1.
+final openRouterBrowserProvider =
+    Provider<Future<Map<String, String>> Function(Uri Function(Uri) url)>((ref) => (url) =>
+        loopbackSignIn(url, service: 'OpenRouter', path: openRouterCallbackPath, host: 'localhost'));
+
+/// The OpenRouter model the rider picked; null means the first free one.
+final openRouterModelProvider =
+    NotifierProvider<OpenRouterModelController, String?>(OpenRouterModelController.new);
+
+class OpenRouterModelController extends PersistedNotifier<String?> {
+  static const _key = 'openrouterModel';
+
+  @override
+  String? get defaults => null;
+
+  @override
+  String? read(SharedPreferences p) => p.getString(_key);
+
+  @override
+  Future<void> write(SharedPreferences p, String? v) =>
+      v == null ? p.remove(_key) : p.setString(_key, v);
+
+  void set(String? id) => put(id);
+}
+
+/// Tool-capable OpenRouter models for the picker; empty until connected.
+final openRouterModelsProvider = FutureProvider<List<OpenRouterModel>>((ref) async {
+  final key = await ref.watch(openRouterKeyProvider.future);
+  return key == null ? const [] : openRouterModels(key);
+});
+
+/// A secret kept in the keychain under one name.
 class ApiKeyController extends AsyncNotifier<String?> {
-  static const _key = 'anthropicApiKey';
+  ApiKeyController(this._key);
+  final String _key;
 
   @override
   Future<String?> build() => _readSecret(ref, _key);
@@ -196,6 +237,9 @@ final coachModelProvider = Provider<CoachModel? Function(CoachVendor)>((ref) => 
           final s = ref.read(chatGptSessionProvider).value;
           if (s == null || !s.planUsage) return null;
           return OpenAiClient(ref.read(chatGptSessionProvider.notifier).accessToken);
+        case CoachVendor.openrouter:
+          final key = ref.read(openRouterKeyProvider).value;
+          return key == null ? null : OpenRouterClient(key, model: ref.read(openRouterModelProvider));
       }
     });
 

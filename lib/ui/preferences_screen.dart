@@ -8,6 +8,7 @@ import '../core/units.dart';
 import 'app_palette.dart';
 import 'coach_controller.dart';
 import 'coach_screen.dart' show manageUsageUrl;
+import '../core/openrouter.dart';
 import 'credits.dart';
 import 'layout.dart';
 import 'navigation.dart';
@@ -114,6 +115,14 @@ class PreferencesScreen extends ConsumerWidget {
             'Nothing extra is charged.\n\n'
             'Summaries of your saved rides are sent to OpenAI when you ask a '
             'question. Your sign-in is kept in the system keychain.',
+        CoachVendor.openrouter => 'Works with a free OpenRouter account '
+            '(openrouter.ai): free models allow 50 requests a day, or 1,000 '
+            'once you have bought \$10 of credit, and a question can take '
+            'several. Paid models use your OpenRouter credit. One account '
+            'reaches Qwen, Mistral, Llama, DeepSeek and more.\n\n'
+            'Summaries of your saved rides are sent to OpenRouter and the '
+            "model's provider when you ask a question. Free models' providers "
+            'may keep or train on prompts. The key is kept in the system keychain.',
         CoachVendor.claude => 'Needs an Anthropic API account '
             '(console.anthropic.com) with prepaid credit. This is separate '
             'from Claude.ai plans: Free, Pro and Max subscriptions do not pay '
@@ -132,7 +141,11 @@ class PreferencesScreen extends ConsumerWidget {
               ref.read(coachVendorProvider.notifier).set(s.first),
         ),
         const SizedBox(height: 16),
-        vendor == CoachVendor.claude ? const _ApiKeyField() : const _ChatGptSignIn(),
+        switch (vendor) {
+          CoachVendor.claude => const _ApiKeyField(),
+          CoachVendor.chatgpt => const _ChatGptSignIn(),
+          CoachVendor.openrouter => const _OpenRouterConnect(),
+        },
       ]),
     );
 
@@ -286,6 +299,103 @@ class _ChatGptSignInState extends ConsumerState<_ChatGptSignIn> {
       if (_busy) ...[
         const SizedBox(height: 8),
         Text('Finish signing in in your browser…', style: theme.textTheme.bodySmall),
+      ],
+      if (_note != null) ...[
+        const SizedBox(height: 8),
+        Text(_note!, style: TextStyle(color: theme.colorScheme.error)),
+      ],
+    ]);
+  }
+}
+
+/// Connect OpenRouter and pick the model.
+class _OpenRouterConnect extends ConsumerStatefulWidget {
+  const _OpenRouterConnect();
+
+  @override
+  ConsumerState<_OpenRouterConnect> createState() => _OpenRouterConnectState();
+}
+
+class _OpenRouterConnectState extends ConsumerState<_OpenRouterConnect> {
+  bool _busy = false;
+  String? _note;
+
+  Future<void> _connect() async {
+    setState(() {
+      _busy = true;
+      _note = null;
+    });
+    String? note;
+    try {
+      final key = await openRouterSignIn(openBrowser: ref.read(openRouterBrowserProvider));
+      if (!await ref.read(openRouterKeyProvider.notifier).set(key)) {
+        note = 'Could not save to the system keychain; you stay connected until the app closes.';
+      }
+    } catch (e) {
+      note = '$e'.replaceFirst('Bad state: ', '');
+    }
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _note = note;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final key = ref.watch(openRouterKeyProvider).value;
+    final theme = Theme.of(context);
+    final models = ref.watch(openRouterModelsProvider);
+    final chosen = ref.watch(openRouterModelProvider);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (key == null)
+        FilledButton.icon(
+          onPressed: _busy ? null : _connect,
+          icon: const Icon(Icons.login),
+          label: const Text('Connect OpenRouter'),
+        )
+      else ...[
+        models.when(
+          loading: () => const Text('Loading models…'),
+          error: (e, _) => Text('Could not load models: $e',
+              style: TextStyle(color: theme.colorScheme.error)),
+          data: (list) => DropdownButtonFormField<String?>(
+            initialValue: list.any((m) => m.id == chosen) ? chosen : null,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Model', border: OutlineInputBorder()),
+            items: [
+              const DropdownMenuItem(value: null, child: Text('First free model (automatic)')),
+              for (final m in list)
+                DropdownMenuItem(
+                  value: m.id,
+                  child: Text('${m.name}${m.free ? '' : ' (paid)'}', overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: ref.read(openRouterModelProvider.notifier).set,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, children: [
+          OutlinedButton(
+            onPressed: () async {
+              await ref.read(openRouterKeyProvider.notifier).set(null);
+              if (mounted) {
+                setState(() => _note = 'Disconnected here. The key still exists on '
+                    'your OpenRouter account; delete it in OpenRouter settings to revoke it.');
+              }
+            },
+            child: const Text('Disconnect'),
+          ),
+          TextButton(
+            onPressed: () => ref.read(urlOpenerProvider)(Uri.parse(openRouterKeysUrl)),
+            child: const Text('OpenRouter keys'),
+          ),
+        ]),
+      ],
+      if (_busy) ...[
+        const SizedBox(height: 8),
+        Text('Finish connecting in your browser…', style: theme.textTheme.bodySmall),
       ],
       if (_note != null) ...[
         const SizedBox(height: 8),
