@@ -3,13 +3,6 @@ import 'dart:io';
 
 import 'package:url_launcher/url_launcher.dart';
 
-/// Opens Strava's sign-in page in the browser and waits for it to redirect
-/// back to a one-shot server on this machine. Returns the redirect's query
-/// (`code`, `scope`). Throws if the rider declines or does not finish
-/// within five minutes.
-Future<Map<String, String>> stravaSignIn(Uri Function(Uri redirect) authorizeUrl) =>
-    loopbackSignIn(authorizeUrl, service: 'Strava');
-
 /// Opens a sign-in page in the browser and waits for it to redirect back to
 /// a one-shot server on this machine at [path]. [host] is how the redirect
 /// names it: 127.0.0.1, or localhost where a service only allows that.
