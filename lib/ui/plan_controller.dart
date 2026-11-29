@@ -58,5 +58,7 @@ class PlansController extends PersistedNotifier<List<Plan>> {
     put(i < 0 ? [...state, plan] : ([...state]..[i] = plan));
   }
 
+  void saveAll(List<Plan> plans) => put([...state, ...plans]);
+
   void delete(Plan plan) => put([...state]..remove(plan));
 }

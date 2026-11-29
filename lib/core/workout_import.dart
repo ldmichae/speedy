@@ -2,6 +2,9 @@ import 'package:xml/xml.dart';
 
 import 'plan.dart';
 
+/// File extensions [parseWorkout] reads.
+const workoutExtensions = ['zwo', 'erg', 'mrc'];
+
 /// Turns a workout file into a [Plan]: Zwift `.zwo` (percent of FTP), or
 /// `.erg` (watts) / `.mrc` (percent). Throws [FormatException] if unusable.
 Plan parseWorkout(String text, String fileName) {
