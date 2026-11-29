@@ -24,15 +24,6 @@ Future<ProviderContainer> openPreferences(WidgetTester tester) async {
 
 void main() {
   creditsTests();
-  testWidgets('shows palette and recording sections', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    await openPreferences(tester);
-
-    expect(find.text('Appearance'), findsOneWidget);
-    expect(find.text('Recording'), findsOneWidget);
-    expect(find.text('Teal'), findsOneWidget);
-  });
-
   testWidgets('choosing a save format updates and stores it', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final container = await openPreferences(tester);

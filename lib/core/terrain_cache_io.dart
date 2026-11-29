@@ -37,8 +37,18 @@ class FileTerrainCache implements TerrainCache {
 
   @override
   Future<void> write(String key, Uint8List bytes) async {
+    File? tmp;
     try {
-      await (await _file(key)).writeAsBytes(bytes);
-    } catch (_) {}
+      final f = await _file(key);
+      // Whole or not at all: a full disk or a killed app leaves only a
+      // .tmp file, never a truncated entry.
+      tmp = File('${f.path}.tmp');
+      await tmp.writeAsBytes(bytes, flush: true);
+      await tmp.rename(f.path);
+    } catch (_) {
+      try {
+        await tmp?.delete();
+      } catch (_) {}
+    }
   }
 }

@@ -292,22 +292,13 @@ class LandCoverSource {
     return next;
   }
 
-  Future<LandCover> _load(int i, int k) async {
-    final key = 'v${_version}_${i}_$k';
-    final hit = await _cache.read(key);
-    if (hit != null) {
-      try {
-        return await compute(parseOverpass, utf8.decode(hit));
-      } on FormatException {
-        // A damaged file: fetch it again.
-      }
-    }
+  Future<LandCover> _load(int i, int k) {
     final s = i * cellDegrees, w = k * cellDegrees;
-    final body = await fetch(query(s, w, s + cellDegrees, w + cellDegrees));
-    // Parsed off the UI thread: a town's reply is megabytes of JSON.
-    final cover = await compute(parseOverpass, body); // validates first
-    await _cache.write(key, Uint8List.fromList(utf8.encode(body)));
-    return cover;
+    return _cache.fetchChecked('v${_version}_${i}_$k',
+        fetch: () async => Uint8List.fromList(utf8.encode(
+            await fetch(query(s, w, s + cellDegrees, w + cellDegrees)))),
+        // Parsed off the UI thread: a town's reply is megabytes of JSON.
+        check: (bytes) => compute(parseOverpass, utf8.decode(bytes)));
   }
 }
 

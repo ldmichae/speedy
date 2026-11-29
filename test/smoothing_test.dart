@@ -10,11 +10,4 @@ void main() {
     // t=4: the t=0 sample is 4 s old and drops; t=1 is exactly 3 s old and stays.
     expect(s.add(400, const Duration(seconds: 4)), 300);
   });
-
-  test('reset clears history', () {
-    final s = PowerSmoother();
-    s.add(500, Duration.zero);
-    s.reset();
-    expect(s.add(100, const Duration(seconds: 1)), 100);
-  });
 }

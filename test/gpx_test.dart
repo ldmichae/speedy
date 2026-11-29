@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:indoor_cycling/core/gpx.dart';
-import 'package:indoor_cycling/core/route.dart';
 
 String gpx(String pts, {String name = '<name>Loop</name>'}) =>
     '<gpx><trk>$name<trkseg>$pts</trkseg></trk></gpx>';

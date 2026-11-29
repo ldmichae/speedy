@@ -103,12 +103,10 @@ class TerrainTileElevation extends ElevationSource {
     final key = '${z}_${x}_$y';
     final hit = _decoded.remove(key);
     if (hit != null) return _decoded[key] = hit;
-    var bytes = await _cache.read(key);
-    final fresh = bytes == null;
-    bytes ??= await fetch(z, x, y);
-    // Off the UI thread: decoding a tile takes long enough to drop frames.
-    final tile = await compute(_decodeTile, bytes); // validates before caching
-    if (fresh) await _cache.write(key, bytes);
+    final tile = await _cache.fetchChecked(key,
+        fetch: () => fetch(z, x, y),
+        // Off the UI thread: decoding a tile takes long enough to drop frames.
+        check: (bytes) => compute(_decodeTile, bytes));
     _decoded[key] = tile;
     while (_decoded.length > maxDecoded) {
       _decoded.remove(_decoded.keys.first);

@@ -64,12 +64,42 @@ void main() {
     expect(fetches, first);
   });
 
-  test('a bad tile is not cached and surfaces as an error', () async {
+  test('a damaged kept tile is fetched again and replaced', () async {
     final cache = MemoryTerrainCache();
+    await cache.write('12_2200_1343', Uint8List.fromList([0, 1, 2])); // cut short
+    var fetches = 0;
     final src = TerrainTileElevation(
-        cache: cache, fetch: (z, x, y) async => Uint8List.fromList([0, 1, 2]));
-    await expectLater(src.elevations([const LatLng(52.5, 13.4)]), throwsA(anything));
-    expect(await cache.read('12_2200_1343'), isNull);
+        cache: cache,
+        fetch: (z, x, y) async {
+          fetches++;
+          return rampTile();
+        });
+    expect(await src.elevations([const LatLng(52.5, 13.4)]), hasLength(1));
+    expect(fetches, 1);
+    expect(await cache.read('12_2200_1343'), rampTile()); // repaired
+  });
+
+  group('the cache keeps only checked data', () {
+    Future<int> check(Uint8List b) async =>
+        b.length == 3 ? b.first : throw const FormatException('damaged');
+
+    test('a good kept entry is used without fetching', () async {
+      final cache = MemoryTerrainCache();
+      await cache.write('k', Uint8List.fromList([7, 0, 0]));
+      expect(
+          await cache.fetchChecked('k',
+              fetch: () => throw StateError('no fetch'), check: check),
+          7);
+    });
+
+    test('bad fresh data throws and is not kept', () async {
+      final cache = MemoryTerrainCache();
+      await expectLater(
+          cache.fetchChecked('k',
+              fetch: () async => Uint8List.fromList([1]), check: check),
+          throwsA(isA<FormatException>()));
+      expect(await cache.read('k'), isNull);
+    });
   });
 
   test('Composite falls back on failure but passes a rate limit on', () async {

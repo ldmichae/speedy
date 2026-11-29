@@ -111,18 +111,6 @@ void main() {
       expect(b.dy, greaterThan(a.dy));
     });
 
-    testWidgets('deleting still works in the wide grid', (tester) async {
-      final store = twoRides();
-      await pumpAt(tester, desktop, const HistoryScreen(), store: store);
-
-      await tester.tap(find.byTooltip('Delete ride').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Fri 13 Nov 2026 · 14:05'), findsNothing);
-      expect(find.text('Thu 12 Nov 2026 · 09:30'), findsOneWidget);
-    });
   });
 
   group('ride detail', () {

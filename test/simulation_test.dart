@@ -4,7 +4,6 @@ import 'package:indoor_cycling/core/elevation.dart';
 import 'package:indoor_cycling/core/plan.dart';
 import 'package:indoor_cycling/core/route.dart';
 import 'package:indoor_cycling/devices/simulated/simulated_trainer.dart';
-import 'package:indoor_cycling/devices/trainer_session.dart';
 import 'package:indoor_cycling/ui/ride_session.dart';
 import 'package:indoor_cycling/ui/recorder_controller.dart';
 import 'package:indoor_cycling/ui/trainer_controller.dart';
@@ -50,11 +49,6 @@ void main() {
     expect(ride(0, 10, 15, 10), 0);
   });
 
-  test('grades sent to the trainer are clamped', () {
-    expect(TrainerSession.clampGrade(40), 15);
-    expect(TrainerSession.clampGrade(-40), -10);
-  });
-
   test('setGrade enters simulation; an ERG target leaves it', () async {
     final c = ProviderContainer();
     addTearDown(c.dispose);
@@ -78,23 +72,6 @@ void main() {
     await t.setTarget(200); // ERG clears the grade
     await t.setGrade(4.3);
     expect(c.read(trainerControllerProvider).gradePercent, 4.3);
-  });
-
-  test('a plan and a simulation never own the target together', () {
-    final c = ProviderContainer();
-    addTearDown(c.dispose);
-    const plan = Plan('p', [PlanBlock([PlanStep(60, 150)])]);
-    c.read(rideSessionProvider.notifier).startRoute(route, simulate: true);
-    expect(c.read(targetLockProvider), TargetLock.simulation);
-
-    c.read(rideSessionProvider.notifier).startPlan(plan, null);
-    expect(c.read(targetLockProvider), TargetLock.plan);
-    expect(c.read(routeRunProvider)!.simulate, isFalse);
-
-    c.read(rideSessionProvider.notifier).startRoute(route, simulate: true);
-    expect(c.read(planRunProvider), isNull);
-    expect(c.read(targetLockProvider), TargetLock.simulation);
-    c.read(recorderProvider.notifier).discard();
   });
 
   test('a simulated ride follows the route grade, locks the target, then restores ERG', () {

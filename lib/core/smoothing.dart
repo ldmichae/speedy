@@ -16,6 +16,4 @@ class PowerSmoother {
     final sum = _samples.fold<int>(0, (a, s) => a + s.$2);
     return sum / _samples.length;
   }
-
-  void reset() => _samples.clear();
 }

@@ -23,8 +23,11 @@ enum RideFormat {
       };
 }
 
-/// Minimal FIT activity: file_id, one record per sample, session, activity.
-/// Target power has no standard FIT record field, so it is CSV-only.
+/// Minimal FIT activity: file_id, one record per sample (with the distance
+/// so far), one lap, session, activity: the messages the FIT spec requires,
+/// so importers show the ride's distance, not 0 km. Distance is integrated as
+/// [RideStats] does, so the file matches the app. Target power has no
+/// standard FIT record field, so it is CSV-only.
 Uint8List ridesToFit(List<RideSample> samples, DateTime start) {
   const e = 0x00, u8 = 0x02, u16 = 0x84, u32 = 0x86; // base types
   final b = BytesBuilder();
@@ -67,22 +70,55 @@ Uint8List ridesToFit(List<RideSample> samples, DateTime start) {
   w16(0);
   w32(startFit);
 
-  def(1, 20, [(253, 4, u32), (3, 1, u8), (4, 1, u8), (6, 2, u16), (7, 2, u16)]);
-  for (final s in samples) {
+  def(1, 20, [
+    (253, 4, u32), (3, 1, u8), (4, 1, u8), (6, 2, u16), (7, 2, u16),
+    (5, 4, u32), // distance, cm
+  ]);
+  var meters = 0.0;
+  for (final (i, s) in samples.indexed) {
+    if (i > 0 && s.speed != null) {
+      meters += s.speed! / 3.6 * (s.t - samples[i - 1].t);
+    }
     w8(1);
     w32(startFit + s.t.round());
     w8(clamp8(s.heartRate));
     w8(clamp8(s.cadence));
     w16(clamp16(s.speed == null ? null : s.speed! / 3.6 * 1000)); // m/s * 1000
     w16(clamp16(s.power));
+    w32((meters * 100).round());
   }
+  final distanceCm = (meters * 100).round();
 
-  def(2, 18, [(253, 4, u32), (2, 4, u32), (7, 4, u32), (8, 4, u32), (5, 1, e), (6, 1, e)]);
+  // One lap: the whole ride.
+  def(4, 19, [
+    (253, 4, u32), (2, 4, u32), (7, 4, u32), (8, 4, u32), (9, 4, u32),
+    (0, 1, e), (1, 1, e), (25, 1, e), (39, 1, e),
+  ]);
+  w8(4);
+  w32(endFit);
+  w32(startFit);
+  w32(elapsedMs);
+  w32(elapsedMs);
+  w32(distanceCm);
+  w8(9); // lap
+  w8(1); // stop
+  w8(2); // cycling
+  w8(6); // indoor cycling
+
+  def(2, 18, [
+    (253, 4, u32), (2, 4, u32), (7, 4, u32), (8, 4, u32), (9, 4, u32),
+    (25, 2, u16), (26, 2, u16), (0, 1, e), (1, 1, e), (5, 1, e), (6, 1, e),
+  ]);
   w8(2);
   w32(endFit);
   w32(startFit);
   w32(elapsedMs);
   w32(elapsedMs);
+  w32(distanceCm);
+  w16(0); // first lap
+  w16(1); // one lap
+  w8(8); // session
+  w8(1); // stop
   w8(2); // cycling
   w8(6); // indoor cycling
 

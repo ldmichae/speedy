@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:indoor_cycling/core/ride_export.dart';
 import 'package:indoor_cycling/core/ride_recording.dart';
+import 'package:indoor_cycling/core/ride_stats.dart';
 import 'package:indoor_cycling/core/units.dart';
 import 'package:indoor_cycling/ui/recorder_controller.dart';
 import 'package:indoor_cycling/ui/ride_chart.dart';
@@ -19,6 +20,31 @@ void main() {
     expect(lines[0], startsWith('time_s,target_w'));
     expect(lines[1], '1.0,150,148,147.5,90.0,,');
     expect(lines[2], '2.0,150,,,,,');
+  });
+
+  test('ridesToFit carries distance on records, a lap and the session', () {
+    // 36 km/h = 10 m/s: 10 m, then 20 m more; the paused-speed sample adds none.
+    const samples = [
+      RideSample(t: 0, speed: 36, power: 200),
+      RideSample(t: 1, speed: 36, power: 200),
+      RideSample(t: 3, speed: 36, power: 200),
+      RideSample(t: 4, power: 200),
+    ];
+    final msgs = _readFit(ridesToFit(samples, DateTime.utc(2026, 1, 1)));
+    List<Map<int, int>> of(int msg) =>
+        [for (final (m, f) in msgs) if (m == msg) f];
+
+    expect([for (final r in of(20)) r[5]], [0, 1000, 3000, 3000]); // cm
+    final lap = of(19).single;
+    expect(lap[9], 3000);
+    expect(lap[7], 4000); // elapsed ms
+    final session = of(18).single;
+    expect(session[9], RideStats.of(samples).distanceMeters * 100);
+    expect((session[25], session[26]), (0, 1)); // its one lap
+    expect(of(34), hasLength(1)); // activity
+    // Lap before session before activity, as importers expect.
+    final order = [for (final (m, _) in msgs) m].where((m) => m != 20).toList();
+    expect(order, [0, 19, 18, 34]);
   });
 
   test('ridesToFit has a valid header, size and CRC', () {
@@ -151,4 +177,40 @@ void main() {
     ));
     expect(tester.takeException(), isNull);
   });
+}
+
+/// The messages in a FIT file, as (global message number, field → value),
+/// read back through its own definitions, so a wrong size or field number
+/// shows up.
+List<(int, Map<int, int>)> _readFit(Uint8List fit) {
+  final d = ByteData.sublistView(fit);
+  final defs = <int, (int, List<(int, int)>)>{};
+  final out = <(int, Map<int, int>)>[];
+  var i = fit[0];
+  final end = i + d.getUint32(4, Endian.little);
+  while (i < end) {
+    final h = fit[i++];
+    if (h & 0x40 != 0) {
+      final msg = d.getUint16(i + 2, Endian.little);
+      final n = fit[i + 4];
+      i += 5;
+      defs[h & 0xF] = (msg, [
+        for (var k = 0; k < n; k++) (fit[i + 3 * k], fit[i + 3 * k + 1])
+      ]);
+      i += 3 * n;
+    } else {
+      final (msg, fields) = defs[h & 0xF]!;
+      final values = <int, int>{};
+      for (final (num, size) in fields) {
+        values[num] = switch (size) {
+          1 => fit[i],
+          2 => d.getUint16(i, Endian.little),
+          _ => d.getUint32(i, Endian.little),
+        };
+        i += size;
+      }
+      out.add((msg, values));
+    }
+  }
+  return out;
 }

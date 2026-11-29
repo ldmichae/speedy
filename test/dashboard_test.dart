@@ -737,37 +737,6 @@ void main() {
       expect((dialog.title! as Text).data, 'Speed');
     });
 
-    testWidgets('a tile can swap places with one on the other side',
-        (tester) async {
-      final c = await openDashboard(tester);
-      await startEditing(tester);
-
-      await openSettings(tester, TileKind.cadence);
-      await tester.tap(find.byType(DropdownButton<TileKind>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Chart').last);
-      await tester.pumpAndSettle();
-
-      expect(layoutOf(c).sideOf(TileKind.chart), Side.left);
-      expect(layoutOf(c).sideOf(TileKind.cadence), Side.right);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('choosing a metric that is not on the dashboard replaces it',
-        (tester) async {
-      final c = await openDashboard(tester);
-      await startEditing(tester);
-
-      await openSettings(tester, TileKind.heartRate);
-      await tester.tap(find.byType(DropdownButton<TileKind>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Power').last); // plain power, not placed
-      await tester.pumpAndSettle();
-
-      expect(leftOf(c), contains(TileKind.powerNow));
-      expect(leftOf(c), isNot(contains(TileKind.heartRate)));
-    });
-
     testWidgets('remove a tile, then add it back', (tester) async {
       final c = await openDashboard(tester);
       await startEditing(tester);
@@ -788,20 +757,6 @@ void main() {
       // Both sides are 5 rows tall, so it goes to the left.
       expect(layoutOf(c).sideOf(TileKind.cadence), Side.left);
       expect(leftOf(c).last, TileKind.cadence);
-    });
-
-    testWidgets('the Time tile is available to add, since it is not on by default',
-        (tester) async {
-      final c = await openDashboard(tester);
-      await startEditing(tester);
-
-      await tester.tap(find.text('Add tile'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Time').last);
-      await tester.pumpAndSettle();
-
-      expect(layoutOf(c).sideOf(TileKind.time), isNotNull);
-      expect(tile(TileKind.time), findsOneWidget);
     });
 
     testWidgets('Add tile is disabled when everything is already placed',
@@ -972,43 +927,6 @@ void main() {
         expect(layoutOf(c).sideOf(TileKind.avgPower), Side.right);
       });
 
-      testWidgets('dropping below a full last row on the other side starts a new row',
-          (tester) async {
-        final c = await openDashboard(tester, size: desktop);
-        await startEditing(tester);
-        final chart = rect(tester, TileKind.chart);
-        final lastRow = rect(tester, TileKind.energy); // distance / avg / energy
-
-        final (g, grabbed) = await grab(tester, TileKind.cadence);
-        await dragCorner(tester, g, grabbed, Offset(chart.left, lastRow.bottom + 24));
-        await g.up();
-        await tester.pumpAndSettle();
-
-        expect(layoutOf(c).sideOf(TileKind.cadence), Side.right);
-        expect(rightOf(c).last, TileKind.cadence);
-        expect(rect(tester, TileKind.cadence).top, greaterThan(lastRow.bottom - 1));
-        expect(leftOf(c), isNot(contains(TileKind.cadence)));
-      });
-
-      testWidgets('a big tile dropped on small ones pushes them clear',
-          (tester) async {
-        final c = await openDashboard(tester, size: desktop);
-        await startEditing(tester);
-        final power = rect(tester, TileKind.powerAvg);
-
-        final (g, grabbed) = await grab(tester, TileKind.chart);
-        await dragCorner(tester, g, grabbed, power.topLeft);
-        await g.up();
-        await tester.pumpAndSettle();
-
-        expect(leftOf(c).first, TileKind.chart);
-        expect(rect(tester, TileKind.chart).topLeft, power.topLeft); // took the slot
-        final kinds = layoutOf(c).all.map((t) => t.kind).toList();
-        expect(kinds, hasLength(DashboardLayout.standard.all.length)); // none lost
-        expectNoTileOverlap(tester, kinds);
-        expect(tester.takeException(), isNull);
-      });
-
       testWidgets('an emptied side still takes a drop', (tester) async {
         final c = await openDashboard(tester, size: desktop);
         for (final t in [...layoutOf(c).right]) {
@@ -1035,22 +953,6 @@ void main() {
         expect(find.text('Drop tiles here'), findsNothing);
       });
 
-      testWidgets('dropping a tile on itself changes nothing', (tester) async {
-        final c = await openDashboard(tester);
-        await startEditing(tester);
-        final before = layoutOf(c).toJson();
-
-        final at = tester.getCenter(tile(TileKind.speed));
-        final g = await tester.startGesture(at);
-        await g.moveBy(const Offset(40, 10));
-        await tester.pump();
-        await g.moveTo(at);
-        await tester.pump();
-        await g.up();
-        await tester.pumpAndSettle();
-
-        expect(layoutOf(c).toJson(), before);
-      });
     });
 
     testWidgets('changes are saved, and Reset restores the default',

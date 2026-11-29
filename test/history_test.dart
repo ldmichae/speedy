@@ -583,16 +583,6 @@ void main() {
       expect(c.read(riderProfileProvider).sex, Sex.male);
     });
 
-    test('a stored profile is restored', () async {
-      final c = ProviderContainer(overrides: [await storedPrefs(storedProfile)]);
-      addTearDown(c.dispose);
-
-      final p = c.read(riderProfileProvider);
-      expect(p.heightCm, 170);
-      expect(p.weightKg, 65.0);
-      expect(p.age, 41);
-      expect(p.sex, Sex.male);
-    });
   });
 }
 

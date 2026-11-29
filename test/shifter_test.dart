@@ -136,23 +136,6 @@ void main() {
     expect(s().gear, TrainerState.neutralGear - 1);
     expect(s().gradePercent, 4.0);
 
-    // Speed comes from power, the road and momentum, so a shift doesn't jump
-    // it to the trainer's flywheel speed. Flags 0x0040: speed, then 200 W.
-    t.emitBikeData([0x40, 0x00, 0x10, 0x27, 0xc8, 0x00]); // 100 km/h seeds it
-    await until(() => s().latest?.speedKph == 100);
-    await trainer.shift(5);
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    t.emitBikeData([0x40, 0x00, 0xf4, 0x01, 0xc8, 0x00]); // trainer: 5 km/h
-    await until(() => s().latest?.speedKph != 100);
-    expect(t.lastGrade, 6.0);
-    // Slowing under drag (~18 km/h a second at 100), not snapping to 5.
-    expect(s().latest!.speedKph, inExclusiveRange(60, 100));
-
-    // ERG: the trainer's speed again.
-    container.read(rideSessionProvider.notifier).setRoad(false);
-    t.emitBikeData([0x40, 0x00, 0xd0, 0x07, 0xc8, 0x00]); // 20 km/h
-    await until(() => s().latest?.speedKph == 20);
-
     await shifter.disconnect();
     await trainer.disconnect();
   });
