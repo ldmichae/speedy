@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,6 +42,18 @@ class PlansScreen extends ConsumerWidget {
           },
           child: const Icon(Icons.upload_file),
         ),
+        if (!kIsWeb) ...[
+          const SizedBox(height: 12),
+          FloatingActionButton.small(
+            heroTag: 'import-folder',
+            tooltip: 'Import a folder of workouts',
+            onPressed: () async {
+              final ps = await pickWorkoutFolder(context);
+              if (ps.isNotEmpty) ref.read(plansProvider.notifier).saveAll(ps);
+            },
+            child: const Icon(Icons.drive_folder_upload),
+          ),
+        ],
         const SizedBox(height: 12),
         FloatingActionButton.extended(
           heroTag: 'new-plan',
