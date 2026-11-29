@@ -10,6 +10,8 @@ enum TileKind {
   time('Time'),
   distance('Distance', rideOnly: true),
   avgPower('Avg power', rideOnly: true),
+  avgHeartRate('Avg heart rate', rideOnly: true),
+  lapPower('Avg lap power', rideOnly: true),
   energy('Energy', rideOnly: true),
   ergTarget('ERG target', span: 2, minSpan: 2),
   chart('Chart', span: 3, rows: 4, minSpan: 2, minRows: 3, rideOnly: true),

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:indoor_cycling/core/elevation.dart';
 import 'package:indoor_cycling/core/plan.dart';
+import 'package:indoor_cycling/core/ride_recording.dart';
 import 'package:indoor_cycling/core/route.dart';
 import 'package:indoor_cycling/core/tour.dart';
 import 'package:indoor_cycling/ui/ride_session.dart';
@@ -39,6 +40,16 @@ void main() {
     test('sends nothing while paused', () {
       expect(tickPlan(run(), recorderSeconds: 103, recording: false).send,
           isNull);
+    });
+
+    test('lap power averages only the current step', () {
+      final samples = [
+        for (var t = 100; t < 115; t++)
+          RideSample(t: t.toDouble(), power: t < 110 ? 150 : 210),
+      ];
+      expect(lapPower(PlanRun('p', steps, 100, 5), samples.sublist(0, 6)), 150);
+      expect(lapPower(PlanRun('p', steps, 100, 14), samples), 210); // step 2 from t=110
+      expect(lapPower(PlanRun('p', steps, 100, 25), samples), isNull);
     });
 
     test('ends after the last step', () {

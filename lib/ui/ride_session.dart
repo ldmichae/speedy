@@ -2,11 +2,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/plan.dart';
 import '../core/ride_recording.dart';
+import '../core/ride_stats.dart';
 import '../core/route.dart';
 import '../core/tour.dart';
 import 'recorder_controller.dart';
 import 'tour_controller.dart';
 import 'trainer_controller.dart';
+
+/// Average power over the workout step being ridden; null outside a plan.
+final lapPowerProvider = Provider<double?>((ref) {
+  final plan = ref.watch(rideSessionProvider.select((s) => s.plan));
+  if (plan == null) return null;
+  final samples = ref.watch(recorderProvider.select((r) => r.samples));
+  ref.watch(recorderProvider.select((r) => r.samples.length));
+  return lapPower(plan, samples);
+});
+
+/// Average power of [samples] since [run]'s current step began.
+double? lapPower(PlanRun run, List<RideSample> samples) {
+  final i = run.step;
+  if (i == null) return null;
+  final start = run.origin + run.steps.endOf(i) - run.steps[i].seconds;
+  return RideStats.of([for (final s in samples) if (s.t >= start) s]).avgPower;
+}
 
 /// A plan being ridden, in watts. It rides on the recording's clock, so
 /// pausing (or losing the trainer, which pauses the recording) pauses it.

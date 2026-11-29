@@ -766,6 +766,8 @@ void main() {
       c.read(dashboardLayoutProvider.notifier)
         ..add(TileKind.powerNow)
         ..add(TileKind.time)
+        ..add(TileKind.avgHeartRate)
+        ..add(TileKind.lapPower)
         ..add(TileKind.route);
       await tester.pump();
 

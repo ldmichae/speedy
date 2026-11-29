@@ -82,6 +82,20 @@ class DashboardTile extends ConsumerWidget {
             label: kind.label,
             value: _whole(stats((s) => s.avgPower)),
             unit: 'W');
+      case TileKind.avgHeartRate:
+        final bpm = stats((s) => s.avgHeartRate);
+        return MetricTile(
+            label: kind.label,
+            value: _whole(bpm),
+            unit: 'bpm',
+            note: bpm == null ? 'No sensor' : null);
+      case TileKind.lapPower:
+        final inPlan = ref.watch(rideSessionProvider.select((s) => s.plan != null));
+        return MetricTile(
+            label: kind.label,
+            value: _whole(ref.watch(lapPowerProvider)),
+            unit: 'W',
+            note: inPlan ? null : 'No workout');
       case TileKind.energy:
         final hasProfile =
             ref.watch(riderProfileProvider.select((p) => p.complete));

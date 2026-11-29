@@ -8,6 +8,7 @@ class RideStats {
     required this.duration,
     required this.distanceMeters,
     required this.avgPower,
+    this.avgHeartRate,
     required this.kcal,
     this.elevationGainMeters = 0,
   });
@@ -16,6 +17,7 @@ class RideStats {
   final Duration duration;
   final double distanceMeters;
   final double? avgPower;
+  final double? avgHeartRate;
 
   /// Null when no complete rider profile was available.
   final double? kcal;
@@ -30,12 +32,18 @@ class RideStats {
     var meters = 0.0;
     var powerSum = 0;
     var powerCount = 0;
+    var hrSum = 0;
+    var hrCount = 0;
     var gain = 0.0;
     for (var i = 0; i < samples.length; i++) {
       final s = samples[i];
       if (s.power != null) {
         powerSum += s.power!;
         powerCount++;
+      }
+      if (s.heartRate != null) {
+        hrSum += s.heartRate!;
+        hrCount++;
       }
       if (i > 0 && s.speed != null) {
         final step = s.speed! / 3.6 * (s.t - samples[i - 1].t);
@@ -48,6 +56,7 @@ class RideStats {
           milliseconds: samples.isEmpty ? 0 : (samples.last.t * 1000).round()),
       distanceMeters: meters,
       avgPower: powerCount == 0 ? null : powerSum / powerCount,
+      avgHeartRate: hrCount == 0 ? null : hrSum / hrCount,
       kcal: kcal,
       elevationGainMeters: gain,
     );
