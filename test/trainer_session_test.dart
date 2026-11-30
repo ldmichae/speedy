@@ -126,45 +126,49 @@ void main() {
       return out.last.data.speedKph;
     }
 
-    test('speed comes from power, grade and momentum, on the session clock',
+    test('speed comes from power, grade and momentum, not the trainer',
         () async {
       await session.setSimulation(0);
-      expect(await ride(0, kph: 30), 30); // seeded from the trainer
-      final after1 = await ride(1);
-      expect(after1, nextSpeedKph(30, 200, 0, 1));
+      expect(await ride(0, kph: 30), 0); // from rest; flywheel speed ignored
+      final after1 = await ride(1, kph: 30);
+      expect(after1, nextSpeedKph(0, 200, 0, 1));
       expect(await ride(2), nextSpeedKph(after1!, 200, 0, 1));
     });
 
     test('a gear changes resistance, not the road speed is ridden on',
         () async {
       await session.setSimulation(0, gearGrade: 3);
-      await ride(0, kph: 30);
-      expect(await ride(1), nextSpeedKph(30, 200, 0, 1));
+      await ride(0);
+      expect(await ride(1), nextSpeedKph(0, 200, 0, 1));
     });
 
     test('a long gap is ridden as at most two seconds', () async {
       await session.setSimulation(2);
-      await ride(0, kph: 30);
-      expect(await ride(60), nextSpeedKph(30, 200, 2, 2));
+      await ride(0);
+      expect(await ride(60), nextSpeedKph(0, 200, 2, 2));
     });
 
-    test('a lighter rider climbs faster', () async {
-      await session.setSimulation(6);
-      await ride(0, kph: 15);
-      final heavy = await ride(1);
-      await session.setTarget(100); // ERG resets the road
+    test('rider weight plus 10 kg is the mass on the road', () async {
       kg = 60;
       await session.setSimulation(6);
-      await ride(2, kph: 15);
-      expect(await ride(3), greaterThan(heavy!));
+      await ride(0);
+      final light = await ride(1);
+      expect(light, nextSpeedKph(0, 200, 6, 1, massKg: 70));
+      expect(light, greaterThan(nextSpeedKph(0, 200, 6, 1)));
     });
 
-    test('in ERG the trainer speed stands; a strap beats its heart rate',
-        () async {
+    test('ERG rides on the flat; a strap beats its heart rate', () async {
       await session.setTarget(150);
       strap = 140;
-      expect(await ride(0, kph: 22), 22);
+      await ride(0, kph: 40);
+      expect(await ride(1, kph: 40), nextSpeedKph(0, 200, 0, 1));
       expect(out.last.data.heartRate, 140);
+    });
+
+    test('without power the trainer speed stands', () async {
+      trainer.dataIn.add(const BikeData(speedKph: 22));
+      await settle();
+      expect(out.last.data.speedKph, 22);
     });
   });
 

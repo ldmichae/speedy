@@ -19,9 +19,9 @@ class Reading {
 /// road, and get [Reading]s as the rider sees them. Owns the clock, so
 /// callers never see raw timing; [now] is injectable for tests.
 ///
-/// Each reading gets power smoothed; on a simulated road, speed from power,
-/// the road's grade and momentum, as in Zwift (the flywheel's speed would let
-/// virtual gears change it); and the heart rate of a strap, if [strapBpm]
+/// Each reading gets power smoothed; speed from power, rider mass, the road's
+/// grade (flat in ERG) and momentum, as in Zwift (the flywheel's speed reads
+/// high and would let virtual gears change it); and the heart rate of a strap, if [strapBpm]
 /// has one, over the trainer's own. [riderKg] sets the mass on the road.
 class TrainerSession {
   TrainerSession(this.trainer,
@@ -52,8 +52,8 @@ class TrainerSession {
   final _readings = StreamController<Reading>.broadcast();
   late final StreamSubscription<BikeData> _dataSub;
 
-  double? _roadGrade; // null in ERG
-  double? _roadKph; // speed on the simulated road; null until seeded
+  double _roadGrade = 0; // flat in ERG
+  double? _roadKph; // speed on the road; null until power arrives
   Duration? _lastAt;
   int? _lastWatts;
 
@@ -65,7 +65,7 @@ class TrainerSession {
 
   /// Holds [watts] (clamped to 0..[maxTargetWatts]) in ERG mode.
   Future<void> setTarget(int watts) {
-    _roadGrade = _roadKph = null; // off the road: back on the trainer's speed
+    _roadGrade = 0; // ERG rides on the flat; momentum carries over
     return trainer.setTargetPower(clampTarget(watts));
   }
 
@@ -85,15 +85,15 @@ class TrainerSession {
     _lastWatts = p;
     final grade = _roadGrade;
     var speed = d.speedKph;
-    if (grade == null || watts == null) {
-      _roadKph = null;
+    if (watts == null) {
+      _roadKph = null; // no power meter: the trainer's speed is all there is
     } else {
       final last = _lastAt;
       final dt = _roadKph == null || last == null
           ? 0.0
           : min((now - last).inMicroseconds, maxStep.inMicroseconds) / 1e6;
       final kg = _riderKg();
-      speed = _roadKph = nextSpeedKph(_roadKph ?? d.speedKph ?? 0, watts, grade, dt,
+      speed = _roadKph = nextSpeedKph(_roadKph ?? 0, watts, grade, dt,
           massKg: kg == null ? 85 : kg + 10); // + bike and kit
     }
     _lastAt = now;
