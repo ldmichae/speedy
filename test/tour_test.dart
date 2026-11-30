@@ -10,7 +10,6 @@ import 'package:indoor_cycling/core/tour.dart';
 import 'package:indoor_cycling/ui/recorder_controller.dart';
 import 'package:indoor_cycling/ui/ride_session.dart';
 import 'package:indoor_cycling/ui/elevation_service.dart';
-import 'package:indoor_cycling/ui/route_controller.dart';
 import 'package:indoor_cycling/ui/tour_controller.dart';
 import 'package:indoor_cycling/ui/trainer_controller.dart';
 import 'package:latlong2/latlong.dart';
@@ -115,13 +114,6 @@ void main() {
 
     Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 30));
 
-    /// A recorder update, as the ride timer delivers once a second.
-    Future<void> tick(ProviderContainer c) async {
-      c.read(recorderProvider.notifier).pause();
-      c.read(recorderProvider.notifier).resume();
-      await settle();
-    }
-
     test('tours persist and delete', () async {
       final c = make();
       await c.read(toursProvider.future);
@@ -192,18 +184,18 @@ void main() {
       expect(c.read(trainerControllerProvider).gradePercent, isNotNull);
 
       c.read(meters.notifier).state = one * 0.5;
-      await tick(c);
+      await settle(); // the new distance moves the rider on
       expect(source.calls, 1); // not yet
 
       c.read(meters.notifier).state = one * 0.75;
-      await tick(c);
+      await settle(); // the new distance moves the rider on
       expect(source.calls, 2); // stage 2, once
       c.read(meters.notifier).state = one * 0.8;
-      await tick(c);
+      await settle(); // the new distance moves the rider on
       expect(source.calls, 2);
 
       c.read(meters.notifier).state = one + 50;
-      await tick(c);
+      await settle(); // the new distance moves the rider on
       expect(c.read(toursProvider).value!.single.completed, contains(0));
       c.read(rideSessionProvider.notifier).stopRoute();
       c.read(recorderProvider.notifier).discard();
@@ -247,11 +239,12 @@ void main() {
 
       store.failSaves = true;
       c.read(meters.notifier).state = t0.stage(0).lengthMeters + 50;
-      await tick(c);
+      await settle(); // the new distance moves the rider on
       expect(c.read(toursProvider).value!.single.completed, isEmpty);
 
       store.failSaves = false;
-      await tick(c);
+      c.read(meters.notifier).state = t0.stage(0).lengthMeters + 60;
+      await settle(); // riding on tries again
       expect(c.read(toursProvider).value!.single.completed, {0});
       c.read(recorderProvider.notifier).discard();
     });
@@ -281,7 +274,7 @@ void main() {
 
       session.startRoute(now(), stage: 1);
       c.read(meters.notifier).state = 300;
-      await tick(c);
+      await settle(); // the new distance moves the rider on
       c.read(recorderProvider.notifier).discard(); // ends the ride
       await settle();
       expect(now().resumeAt, closeTo(at, 1e-6));
@@ -290,15 +283,15 @@ void main() {
 
       // a separate ride, starting where the last one stopped
       c.read(meters.notifier).state = 0;
-      session.startRoute(now(), stage: 1, at: now().resumeAt);
+      session.startRoute(now(), stage: 1); // picks up at the resume point
       expect(c.read(routeProgressProvider)!.meters, closeTo(at, 1e-6));
       session.stopRoute(); // went nowhere: the point is kept
       await settle();
       expect(now().resumeAt, closeTo(at, 1e-6));
 
-      session.startRoute(now(), stage: 1, at: now().resumeAt);
+      session.startRoute(now(), stage: 1); // picks up at the resume point
       c.read(meters.notifier).state = 1e6; // to the stage's finish
-      await tick(c);
+      await settle(); // the new distance moves the rider on
       session.stopRoute();
       await settle();
       expect(now().resumeAt, isNull);

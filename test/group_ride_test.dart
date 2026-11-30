@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:indoor_cycling/core/group_ride.dart';
 import 'package:indoor_cycling/core/route.dart';
+import 'package:indoor_cycling/ui/course_riders.dart';
 import 'package:indoor_cycling/ui/group_ride_controller.dart';
 import 'package:indoor_cycling/ui/ride_session.dart';
 import 'package:latlong2/latlong.dart';
@@ -139,6 +140,39 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(c.read(routeRunProvider)!.course.name, 'Loop');
     c.read(groupRideProvider.notifier).leave();
+  });
+
+  test('riders on the course keep their slot, and read only when heard',
+      () async {
+    final c = open();
+    await c.read(groupRideProvider.notifier).join('K7QX2P', 'Me');
+    incoming.add(hello(started: true));
+    await pumpEventQueue();
+    final on = courseKey(route);
+    incoming
+      ..add('{"id":"a","n":"Ann","c":"$on","m":10}')
+      ..add('{"id":"b","n":"Bo","c":"$on","m":20}')
+      ..add('{"id":"x","n":"Elsewhere","c":"Other|1","m":5}');
+    await pumpEventQueue();
+    var riders = c.read(courseRidersProvider);
+    expect([for (final r in riders) (r.name, r.slot, r.meters)],
+        [('Ann', 0, 10.0), ('Bo', 1, 20.0)]);
+    final read = riders.last.reading;
+
+    incoming.add('{"id":"a","n":"Ann","c":"$on","m":15}'); // Bo says nothing
+    await pumpEventQueue();
+    riders = c.read(courseRidersProvider);
+    expect(riders.last.reading, read); // no new reading: the World view
+    // keeps Bo riding instead of stopping him
+
+    incoming.add('{"id":"a","left":true}');
+    await pumpEventQueue();
+    riders = c.read(courseRidersProvider);
+    expect([for (final r in riders) (r.id, r.slot)], [('group:b', 1)]);
+
+    incoming.add('{"id":"c","n":"Cy","c":"$on","m":0}'); // takes Ann's slot
+    await pumpEventQueue();
+    expect(c.read(courseRidersProvider).last.slot, 0);
   });
 
   testWidgets('the host may start without everyone', (t) async {

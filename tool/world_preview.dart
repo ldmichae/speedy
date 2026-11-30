@@ -12,7 +12,7 @@ import 'package:indoor_cycling/core/route.dart';
 import 'package:indoor_cycling/core/terrain_cache.dart';
 import 'package:indoor_cycling/core/terrain_tiles.dart';
 import 'package:indoor_cycling/ui/compete_controller.dart';
-import 'package:indoor_cycling/ui/route_controller.dart';
+import 'package:indoor_cycling/ui/ride_session.dart';
 import 'package:indoor_cycling/ui/world_view.dart';
 import 'package:latlong2/latlong.dart';
 

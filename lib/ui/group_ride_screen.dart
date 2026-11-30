@@ -7,6 +7,7 @@ import '../core/route.dart';
 import '../core/units.dart';
 import 'group_ride_controller.dart';
 import 'navigation.dart';
+import 'ride_session.dart';
 import 'route_controller.dart';
 import 'units_controller.dart';
 
@@ -180,7 +181,7 @@ class _Group extends ConsumerWidget {
 
     String where(GroupRider r) {
       if (!g.started) return 'Here';
-      if (!here.contains(r) || me == null) return 'Not on the route';
+      if (!here.containsValue(r) || me == null) return 'Not on the route';
       return [
         '${routeDistanceText((r.meters - me).abs(), units)} '
             '${r.meters >= me ? 'ahead' : 'behind'}',

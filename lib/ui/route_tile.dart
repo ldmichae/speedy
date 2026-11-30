@@ -8,8 +8,8 @@ import '../core/units.dart';
 import 'compete_controller.dart';
 import 'compete_screen.dart';
 import 'elevation_chart.dart';
+import 'course_riders.dart';
 import 'group_ride_controller.dart';
-import 'route_controller.dart';
 import 'route_map.dart';
 import 'units_controller.dart';
 import 'navigation.dart';
@@ -138,9 +138,9 @@ class _RouteMapTileState extends ConsumerState<RouteMapTile> {
                 PolylineLayer(polylines: [routeLine(r.path)]),
                 MarkerLayer(markers: [
                   // Group riders in their World view bike colours, you on top.
-                  for (final (i, g) in ref.watch(groupRidersHereProvider).indexed)
-                    riderMarker(progress.course.positionAt(g.meters),
-                        color: ghostColor(i), name: g.name),
+                  for (final o in ref.watch(courseRidersProvider))
+                    riderMarker(progress.course.positionAt(o.meters),
+                        color: o.color, name: o.name),
                   riderMarker(progress.position),
                 ]),
               ],

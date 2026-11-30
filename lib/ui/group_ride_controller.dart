@@ -7,7 +7,6 @@ import '../core/group_socket.dart';
 import '../core/prefs.dart';
 import '../core/route.dart';
 import 'ride_session.dart';
-import 'route_controller.dart';
 import 'trainer_controller.dart';
 
 /// Where the group ride rooms are, ending in a slash (the code is added):
@@ -94,7 +93,6 @@ class GroupRideController extends Notifier<GroupRide?> {
   StreamSubscription<Object?>? _sub;
   Timer? _timer, _countdown;
   String _name = 'Rider';
-  final _seen = <String, DateTime>{};
 
   @override
   GroupRide? build() {
@@ -183,7 +181,6 @@ class GroupRideController extends Notifier<GroupRide?> {
     _timer = _countdown = null;
     _sub = null;
     _socket = null;
-    _seen.clear();
   }
 
   // shortcut: no automatic reconnect; the rider presses Join again. Add
@@ -215,11 +212,16 @@ class GroupRideController extends Notifier<GroupRide?> {
     if (msg == null) return;
     final riders = {...g.riders};
     if (msg.rider case final r?) {
-      riders[msg.id] = r;
-      _seen[msg.id] = DateTime.now();
+      final taken = {for (final x in riders.values) x.slot};
+      var slot = riders[msg.id]?.slot ?? 0;
+      if (!riders.containsKey(msg.id)) {
+        while (taken.contains(slot)) {
+          slot++;
+        }
+      }
+      riders[msg.id] = r.heard(slot, DateTime.now());
     } else {
       riders.remove(msg.id);
-      _seen.remove(msg.id);
     }
     state = g.copyWith(riders: riders);
   }
@@ -262,25 +264,20 @@ class GroupRideController extends Notifier<GroupRide?> {
             course: courseKey(p.course), meters: p.meters, watts: watts));
     final g = state;
     final old = DateTime.now().subtract(_stale);
-    final gone = [
-      for (final MapEntry(:key, :value) in _seen.entries)
-        if (value.isBefore(old)) key
-    ];
-    if (g == null || gone.isEmpty) return;
-    gone.forEach(_seen.remove);
-    state = g.copyWith(
-        riders: {...g.riders}..removeWhere((id, _) => gone.contains(id)));
+    bool quiet(GroupRider r) => r.heardAt?.isBefore(old) ?? true;
+    if (g == null || !g.riders.values.any(quiet)) return;
+    state = g.copyWith(riders: {...g.riders}..removeWhere((_, r) => quiet(r)));
   }
 }
 
-/// The riders in your group on the course you are riding.
-final groupRidersHereProvider = Provider<List<GroupRider>>((ref) {
+/// The riders in your group on the course you are riding, by their id.
+final groupRidersHereProvider = Provider<Map<String, GroupRider>>((ref) {
   final course = ref.watch(routeProgressProvider.select((p) => p?.course));
   final riders = ref.watch(groupRideProvider.select((g) => g?.riders));
-  if (course == null || riders == null) return const [];
+  if (course == null || riders == null) return const {};
   final key = courseKey(course);
-  return [
-    for (final r in riders.values)
-      if (r.course == key) r
-  ];
+  return {
+    for (final MapEntry(key: id, value: r) in riders.entries)
+      if (r.course == key) id: r
+  };
 });

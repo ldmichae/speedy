@@ -12,7 +12,6 @@ import 'format.dart';
 import 'recorder_controller.dart';
 import 'ride_session.dart';
 import 'rider_profile_controller.dart';
-import 'route_controller.dart';
 import 'trainer_controller.dart';
 
 /// Overridable so tests do not touch the filesystem.
@@ -204,6 +203,8 @@ class CompeteController extends Notifier<CompeteRun?> {
     if (run == null || trace == null || run.result != null || rr == null) return;
     if (ref.read(recorderProvider).status != RecStatus.recording) return;
     final trainer = ref.read(trainerControllerProvider);
+    // Not routeProgress's clamped metres: the trace needs how far past the
+    // line this tick went, to time the moment it was crossed.
     trace.add(_seconds - run.t0,
         ref.read(liveRideStatsProvider).distanceMeters - rr.origin,
         watts: trainer.smoothedPower?.round(),

@@ -10,25 +10,16 @@ import '../core/ghost.dart';
 import '../core/units.dart';
 import '../devices/trainer.dart';
 import 'compete_controller.dart';
+import 'course_riders.dart';
 import 'elevation_chart.dart';
 import 'format.dart';
 import 'navigation.dart';
 import 'ride_view_controller.dart';
 import 'rider_profile_controller.dart';
-import 'route_controller.dart';
+import 'ride_session.dart';
 import 'trainer_controller.dart';
 import 'units_controller.dart';
 
-/// One colour per rival, in the order they were picked (cycling past six).
-const ghostColors = [
-  Color(0xFFDC2626),
-  Color(0xFF16A34A),
-  Color(0xFF9333EA),
-  Color(0xFFEA580C),
-  Color(0xFF0891B2),
-  Color(0xFFDB2777),
-];
-Color ghostColor(int i) => ghostColors[i % ghostColors.length];
 
 String _time(double s) => clock(Duration(milliseconds: (s * 1000).round()));
 
@@ -403,7 +394,7 @@ class RaceView extends ConsumerWidget {
           ]),
           if (p == null)
             for (final (i, g) in run.rivals.indexed)
-              row(ghostColor(i), ghostLabel(g, all), null,
+              row(riderColor(i), ghostLabel(g, all), null,
                   Text('to beat ${_time(g.seconds)}'))
           else ...[
             if (res == null)
@@ -411,7 +402,7 @@ class RaceView extends ConsumerWidget {
                   effortText(you.watts, you.bpm, you.kg), const SizedBox()),
             for (final (i, s) in standings.indexed)
               row(
-                  ghostColor(i),
+                  riderColor(i),
                   ghostLabel(s.ghost, all),
                   res == null ? effortText(s.watts, s.bpm, s.ghost.kg) : null,
                   // Arrow and words carry the direction, not colour.
@@ -433,12 +424,8 @@ class RaceView extends ConsumerWidget {
                     markers: [
                       for (var i = 0; i < run.rivals.length; i++)
                         (
-                          p == null
-                              ? 0.0
-                              : (meters - standings[i].gap.meters)
-                                  .clamp(0.0, len)
-                                  .toDouble(),
-                          ghostColor(i)
+                          p == null ? 0.0 : standings[i].meters,
+                          riderColor(i)
                         ),
                     ],
                   ),

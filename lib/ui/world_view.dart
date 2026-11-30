@@ -12,22 +12,19 @@ import '../core/ground_stream.dart';
 import '../core/land_cover.dart';
 import '../core/prefs.dart';
 import '../core/region_style.dart';
-import '../core/route.dart';
 import '../core/terrain_cache.dart';
 import '../core/world_build.dart';
 import '../core/world_path.dart';
 import '../core/dashboard_layout.dart';
+import '../core/course_scene.dart';
 import '../core/daylight.dart';
-import 'compete_controller.dart';
+import 'course_riders.dart';
 import 'dashboard_tiles.dart';
 import 'elevation_chart.dart';
-import 'compete_screen.dart' show ghostColor;
 import 'elevation_service.dart';
 import 'group_ride_screen.dart';
-import 'group_ride_controller.dart';
 import 'headlight_controller.dart';
 import 'ride_session.dart';
-import 'route_controller.dart';
 import 'route_tile.dart';
 import 'trainer_controller.dart';
 import 'units_controller.dart';
@@ -360,6 +357,16 @@ const _ghostRpm = 85.0;
 
 /// A rider on a bike, facing +z, wheels on y = 0, whose legs turn the
 /// cranks at the cadence given to [pedal].
+/// Another rider's bike, the follower easing it between readings, the
+/// last reading it followed, and its lane slot.
+class _Other {
+  _Other(this.bike, this.slot);
+  final _Bike bike;
+  final int slot;
+  final follower = MeterFollower();
+  int? reading;
+}
+
 class _Bike {
   _Bike(Color color) {
     final paint = _matte(_linear(color));
@@ -442,8 +449,7 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
   final _scene = Scene();
   final _clock = Stopwatch()..start();
   final _me = MeterFollower();
-  final _rivals = <MeterFollower>[];
-  final _rivalBikes = <_Bike>[];
+  final _others = <String, _Other>{}; // by [CourseRider.id]
   double _cadence = 0;
   bool _ready = false; // the engine's own resources are loaded
 
@@ -454,12 +460,8 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
   bool _sceneryLoading = false;
 
   WorldPath? _path;
-  (RideCourse, bool)? _builtFor; // the course, and whether it had heights
+  final _builds = SceneBuilds();
   Node? _road, _ground;
-
-  /// Bumped when the course changes, so a road still being laid for an old
-  /// one is dropped when it finishes.
-  int _courseGen = 0;
 
   late final GroundStream _groundStream;
   late final _rider = _Bike(const Color(0xFF2563EB));
@@ -587,10 +589,8 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
   /// Shows only the road on the ground square around ([cx], [cz]): beyond
   /// it the road would hang in the sky over nothing.
   void _showRoadNear(double cx, double cz) {
-    bool on(vm.Vector3 p) =>
-        (p.x - cx).abs() < groundHalf && (p.z - cz).abs() < groundHalf;
     for (final (node, a, b) in _pieces) {
-      node.visible = on(a) || on(b);
+      node.visible = onGround(a, b, cx, cz);
     }
   }
 
@@ -598,10 +598,9 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
   /// heights): the road off the UI thread, then the ground around the
   /// rider. The loading card shows until both are in.
   void _syncCourse(RouteProgress p) {
-    final key = (p.course, p.course.elevationAt(p.meters) != null);
-    if (_builtFor == key) return;
-    _builtFor = key;
-    final gen = ++_courseGen;
+    final gen = _builds.next(p.course,
+        heights: p.course.elevationAt(p.meters) != null);
+    if (gen == null) return;
     _groundStream.stop(); // ground still loading for the old course is dropped
     for (final old in [_road, _ground]) {
       if (old != null) _scene.remove(old);
@@ -613,7 +612,7 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
     final start = path.at(p.meters);
     () async {
       final pieces = await compute(planRoad, path);
-      if (!mounted || gen != _courseGen) return;
+      if (!mounted || !_builds.current(gen)) return;
       _pieces = [
         for (final piece in pieces)
           (
@@ -650,20 +649,23 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
     if (!shown && _built) setState(() {}); // the world can be shown now
   }
 
-  /// Compete ghosts and group riders, each at [meters] along the course.
-  void _syncRivals(List<double> meters) {
-    while (_rivalBikes.length > meters.length) {
-      _scene.remove(_rivalBikes.removeLast().root);
-      _rivals.removeLast();
+  /// A bike for each of [riders], kept by who they are; each follows only
+  /// new readings, so one heard once a second keeps riding in between.
+  void _syncOthers(List<CourseRider> riders) {
+    final ids = {for (final r in riders) r.id};
+    for (final id in [..._others.keys]) {
+      if (!ids.contains(id)) _scene.remove(_others.remove(id)!.bike.root);
     }
-    while (_rivalBikes.length < meters.length) {
-      final bike = _Bike(ghostColor(_rivalBikes.length));
-      _rivalBikes.add(bike);
-      _rivals.add(MeterFollower());
-      _scene.add(bike.root);
-    }
-    for (final (i, m) in meters.indexed) {
-      _rivals[i].update(m, _now);
+    for (final r in riders) {
+      final o = _others.putIfAbsent(r.id, () {
+        final o = _Other(_Bike(r.color), r.slot);
+        _scene.add(o.bike.root);
+        return o;
+      });
+      if (o.reading != r.reading) {
+        o.reading = r.reading;
+        o.follower.update(r.meters, _now);
+      }
     }
   }
 
@@ -678,10 +680,9 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
     _m = _me.advance(dt, now);
     _place(_rider.root, _m, 0);
     _rider.pedal(_cadence, dt);
-    for (final (i, f) in _rivals.indexed) {
-      final bike = _rivalBikes[i];
-      _place(bike.root, f.advance(dt, now), _lane(i));
-      bike.pedal(f.speed > 0.5 ? _ghostRpm : 0, dt);
+    for (final o in _others.values) {
+      _place(o.bike.root, o.follower.advance(dt, now), _lane(o.slot));
+      o.bike.pedal(o.follower.speed > 0.5 ? _ghostRpm : 0, dt);
     }
     _groundStream.follow(path.at(_m));
   }
@@ -705,10 +706,7 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
     ref.listen(routeProgressProvider, (_, p) {
       if (p != null) _me.update(p.meters, _now);
     });
-    final rivals = [
-      for (final s in ref.watch(raceStandingsProvider)) s.meters,
-      for (final r in ref.watch(groupRidersHereProvider)) r.meters,
-    ];
+    final others = ref.watch(courseRidersProvider);
     final justRide = ref.watch(worldJustRideProvider);
     if (progress == null) return const RouteMapTile();
 
@@ -717,7 +715,7 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
     // so it is up from the start.
     if (_ready) {
       _syncCourse(progress);
-      _syncRivals(rivals);
+      _syncOthers(others);
     }
 
     final surface = Theme.of(context).colorScheme.surface;
@@ -852,8 +850,11 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
                       height: profileHeight,
                       riderMeters: progress.stageMeters,
                       markers: [
-                        for (final (i, m) in rivals.indexed)
-                          (m, ghostColor(i)),
+                        for (final o in others)
+                          (
+                            o.meters - progress.course.stageStart(progress.stage),
+                            o.color
+                          ),
                       ],
                     ),
                   ),

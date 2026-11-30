@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../core/plan.dart';
 import '../core/ride_recording.dart';
@@ -68,7 +69,10 @@ class RouteRun {
 /// The Plan and the Route being ridden, if any, and whether the rider is on
 /// a free ride: a flat simulated road with no route, for riding on gears.
 class RideSessionState {
-  const RideSessionState({this.plan, this.route, this.freeRide = false});
+  /// A plan sets an ERG target and a road sets a grade: never both at once.
+  RideSessionState({this.plan, this.route, this.freeRide = false})
+      : assert(plan == null || !(freeRide || (route?.simulate ?? false)),
+            'a plan and a simulated road cannot run together');
   final PlanRun? plan;
   final RouteRun? route;
   final bool freeRide;
@@ -159,6 +163,34 @@ final planRunProvider = Provider<PlanRun?>(
 final routeRunProvider = Provider<RouteRun?>(
     (ref) => ref.watch(rideSessionProvider.select((s) => s.route)));
 
+/// Where the rider is on the course being ridden.
+class RouteProgress {
+  const RouteProgress(this.course, this.meters, this.position);
+  final RideCourse course;
+  final double meters;
+  final LatLng position;
+
+  double get fraction =>
+      course.lengthMeters == 0 ? 1 : meters / course.lengthMeters;
+  bool get finished => meters >= course.lengthMeters;
+
+  /// The stage you are in, and how far through / from the end of it.
+  int get stage => course.stageAt(meters);
+  double get stageMeters => meters - course.stageStart(stage);
+  double get stageRemaining =>
+      course.stageStart(stage) + course.stage(stage).lengthMeters - meters;
+}
+
+/// Null when no route is being ridden. Position follows distance ridden,
+/// which the recorder already integrates from the trainer's speed; the
+/// session's own tick ([tickRoute]) reads the same [RouteRun.metersAt].
+final routeProgressProvider = Provider<RouteProgress?>((ref) {
+  final run = ref.watch(routeRunProvider);
+  if (run == null) return null;
+  final m = run.metersAt(ref.watch(liveRideStatsProvider).distanceMeters);
+  return RouteProgress(run.course, m, run.course.positionAt(m));
+});
+
 /// What owns the ERG target, if anything: the manual controls are locked.
 enum TargetLock { plan, simulation }
 
@@ -193,8 +225,13 @@ class RideSession extends Notifier<RideSessionState> {
       }
       if (prev?.status != RecStatus.recording) _applied = null; // resumed
       _syncPlan();
-      _syncRoute();
     });
+    // Where the rider is on the course follows the distance ridden, and
+    // nothing else: a new distance is the one thing that moves them on.
+    // Just after, not during: the new distance can arrive while another
+    // provider is building, and syncing writes to tours and the trainer.
+    ref.listen(liveRideStatsProvider.select((s) => s.distanceMeters),
+        (_, __) => Future.microtask(_syncRoute));
     // A trainer that reconnected came back in ERG: put it back on the road
     // at once, even while paused, so the gears work.
     ref.listen(trainerControllerProvider.select((t) => t.simulating),
@@ -215,7 +252,7 @@ class RideSession extends Notifier<RideSessionState> {
                 simulate: r.simulate, race: r.race));
       }
     });
-    return const RideSessionState();
+    return RideSessionState();
   }
 
   /// Starts recording (or resumes it) and rides [plan]; [ftp] is needed for
@@ -254,10 +291,15 @@ class RideSession extends Notifier<RideSessionState> {
 
   /// Starts recording (or resumes it) and puts the rider at the start of
   /// [course], or of [stage] for a tour (the ride ends with that stage; see
-  /// [continueTour]), or [at] metres into the course. [simulate] takes the target from any
-  /// plan; where elevation is not loaded yet it rides flat.
+  /// [continueTour]), or [at] metres into the course. A tour stage left
+  /// partway last time (see [_saveResume]) picks up where it stopped.
+  /// [simulate] takes the target from any plan; where elevation is not
+  /// loaded yet it rides flat.
   void startRoute(RideCourse course,
       {bool simulate = false, bool race = false, int stage = 0, double? at}) {
+    if (course is Tour && at == null && course.resumeStage == stage) {
+      at = course.resumeAt;
+    }
     final from = at ?? course.stageStart(stage);
     stage = course.stageAt(from);
     final sim = (simulate || race) && canSimulate(course);
@@ -306,11 +348,11 @@ class RideSession extends Notifier<RideSessionState> {
     final trainer = ref.read(trainerControllerProvider.notifier);
     if (!road) {
       if (r != null) return endSimulation();
-      state = const RideSessionState();
+      state = RideSessionState();
       return _leaveSim();
     }
     if (r == null) {
-      state = const RideSessionState(freeRide: true);
+      state = RideSessionState(freeRide: true);
     } else if (canSimulate(r.course)) {
       state = RideSessionState(
           route: RouteRun(r.course, r.origin, simulate: true));

@@ -1,16 +1,13 @@
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 
 import '../core/json_store.dart';
 import '../core/prefs.dart';
 import '../core/route.dart';
 import '../core/route_service.dart';
 import '../core/tour.dart';
-import 'recorder_controller.dart';
 import 'ride_session.dart';
 import 'tour_controller.dart';
 
@@ -87,33 +84,6 @@ class RoutesController extends Notifier<List<SavedRoute>> {
   void replace(SavedRoute old, SavedRoute r) =>
       _put([for (final x in state) identical(x, old) ? r : x]);
 }
-
-/// Where the rider is on the course being ridden.
-class RouteProgress {
-  const RouteProgress(this.course, this.meters, this.position);
-  final RideCourse course;
-  final double meters;
-  final LatLng position;
-
-  double get fraction =>
-      course.lengthMeters == 0 ? 1 : meters / course.lengthMeters;
-  bool get finished => meters >= course.lengthMeters;
-
-  /// The stage you are in, and how far through / from the end of it.
-  int get stage => course.stageAt(meters);
-  double get stageMeters => meters - course.stageStart(stage);
-  double get stageRemaining =>
-      course.stageStart(stage) + course.stage(stage).lengthMeters - meters;
-}
-
-/// Null when no route is being ridden. Position follows distance ridden,
-/// which the recorder already integrates from the trainer's speed.
-final routeProgressProvider = Provider<RouteProgress?>((ref) {
-  final run = ref.watch(routeRunProvider);
-  if (run == null) return null;
-  final m = run.metersAt(ref.watch(liveRideStatsProvider).distanceMeters);
-  return RouteProgress(run.course, m, run.course.positionAt(m));
-});
 
 /// The tour stage to offer next: set once the stage being ridden is finished
 /// and the tour has another after it.

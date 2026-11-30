@@ -114,6 +114,18 @@ void main() {
       expect(c.read(targetLockProvider), isNull);
     });
 
+    test('a trainer that fell back to ERG still shifts on the road', () {
+      session().setRoad(true);
+      int gear() => c.read(trainerControllerProvider).gear;
+      // As a reconnecting trainer does: back in ERG, grade forgotten.
+      c.read(trainerControllerProvider.notifier).setTarget(150);
+      expect(c.read(trainerControllerProvider).simulating, isTrue,
+          reason: 'the session puts it straight back on the road');
+      final before = gear();
+      cmd.nudge(5);
+      expect(gear(), before + 1);
+    });
+
     test('a route switches between its climbs and ERG mid-ride', () {
       session().startRoute(route, simulate: true);
       expect(road(), isTrue);

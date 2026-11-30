@@ -189,10 +189,7 @@ class TourScreen extends ConsumerWidget {
       BuildContext context, WidgetRef ref, Tour tour, int stage, bool sim) {
     ref
         .read(rideSessionProvider.notifier)
-        .startRoute(tour,
-            simulate: sim,
-            stage: stage,
-            at: tour.resumeStage == stage ? tour.resumeAt : null);
+        .startRoute(tour, simulate: sim, stage: stage);
     Navigator.of(context).popUntil((r) => r.isFirst);
     ref.read(pageProvider.notifier).state = AppPage.ride;
   }

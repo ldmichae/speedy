@@ -34,8 +34,19 @@ String courseKey(RideCourse c) {
 
 /// Another rider in the group, as they last said.
 class GroupRider {
-  const GroupRider(this.name, {this.course, this.meters = 0, this.watts});
+  const GroupRider(this.name,
+      {this.course, this.meters = 0, this.watts, this.slot = 0, this.heardAt});
   final String name;
+
+  /// Theirs for as long as they are in the group (the lowest free one when
+  /// they arrived), so their colour does not move when others come and go.
+  final int slot;
+
+  /// When this was heard.
+  final DateTime? heardAt;
+
+  GroupRider heard(int slot, DateTime at) => GroupRider(name,
+      course: course, meters: meters, watts: watts, slot: slot, heardAt: at);
 
   /// Their [courseKey]; null while they are not riding a route (waiting
   /// for the start, say).
