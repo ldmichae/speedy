@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +10,8 @@ import 'layout.dart';
 import 'power_fun.dart';
 import 'ride_chart.dart';
 import 'ride_history_provider.dart';
+import 'strava_controller.dart';
+import 'strava_ui.dart';
 import 'units_controller.dart';
 
 class HistoryScreen extends ConsumerWidget {
@@ -171,6 +174,12 @@ class RideDetailScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(rideTitle(ride.startedAt)),
         actions: [
+          if (!kIsWeb && ref.watch(stravaProvider) != null)
+            IconButton(
+              tooltip: 'Upload to Strava',
+              icon: const Icon(Icons.cloud_upload_outlined),
+              onPressed: () => uploadRideToStrava(context, ref, ride),
+            ),
           IconButton(
             tooltip: 'Delete ride',
             icon: const Icon(Icons.delete_outline),

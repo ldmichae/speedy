@@ -92,6 +92,43 @@ keyed provider (each is behind one constant or provider).
 If a service fails the app carries on: a stretch that cannot snap is drawn
 straight, and a route without elevation still rides (flat).
 
+## Strava
+
+Upload a saved ride (ride details, cloud icon) and import your Strava routes
+(Routes, cloud icon). Strava is hidden unless the build is given its settings.
+
+Strava needs the app's **client secret** to hand out and refresh tokens, and a
+secret inside a shipped app can be extracted, so it never goes in the app. A
+small token server, `worker/strava-token/` (a Cloudflare Worker), holds it and
+does only those two calls; uploads and route downloads go straight from the
+app to Strava. Each rider's own tokens are kept in the system keychain.
+
+| Value | Secret? | Development | Release builds |
+|---|---|---|---|
+| Client secret | yes | `worker/strava-token/.dev.vars` (gitignored) | `npx wrangler secret put STRAVA_CLIENT_SECRET` |
+| Client ID | no | `.dev.vars`, and `strava.json` (gitignored) | `npx wrangler secret put STRAVA_CLIENT_ID`, and the GitHub repo variable `STRAVA_CLIENT_ID` |
+| Token server URL | no | `strava.json`: `http://localhost:8787/` | GitHub repo variable `STRAVA_TOKEN_URL`: the worker's `https://…workers.dev/` |
+
+On [strava.com/settings/api](https://www.strava.com/settings/api), set the
+**Authorization Callback Domain** to `localhost`: the app signs in through a
+browser redirect to this machine.
+
+Development:
+
+    cd worker/strava-token
+    cp .dev.vars.example .dev.vars      # fill in the ID and secret
+    node test.mjs && npx wrangler dev   # token server on :8787
+    cd ../..
+    cp strava.example.json strava.json  # fill in the ID
+    flutter run --dart-define-from-file=strava.json
+
+Deployment: run `npx wrangler deploy` in `worker/strava-token` after the two
+`secret put`s, then set the two repo variables (Settings → Secrets and
+variables → Actions → Variables). The release workflow passes them to the build.
+
+New Strava apps allow only one connected athlete (yours) until Strava reviews
+the app.
+
 ## Known limits
 
 - Calories are an estimate from your profile and typical cycling efficiency.

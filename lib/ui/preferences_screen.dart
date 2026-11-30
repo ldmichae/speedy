@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,6 +14,8 @@ import 'recorder_controller.dart';
 import 'rider_profile_controller.dart';
 import 'trainer_controller.dart';
 import 'update_banner.dart';
+import 'strava_controller.dart';
+import 'strava_ui.dart';
 import 'units_controller.dart';
 
 /// Set-and-forget settings. Add a new setting as another [_Section].
@@ -100,6 +103,16 @@ class PreferencesScreen extends ConsumerWidget {
       child: _FtpField(),
     );
 
+    final strava = !kIsWeb && ref.watch(stravaProvider) != null
+        ? const _Section(
+            title: 'Strava',
+            description: 'Upload rides to Strava and import your Strava routes. '
+                'Strava gets the rides you upload; nothing is sent until you do. '
+                'The connection is kept in the system keychain.',
+            child: StravaConnect(),
+          )
+        : null;
+
     final developer = _Section(
       title: 'Developer',
       description: 'Ride without a trainer: a simulated one produces '
@@ -139,12 +152,12 @@ class PreferencesScreen extends ConsumerWidget {
                   if (wide)
                     // Short settings on the left, the longer profile form on the right.
                     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Expanded(child: stack([appearance, recording, training, updatesSection, supportSection, creditsSection, developer])),
+                      Expanded(child: stack([appearance, recording, training, if (strava != null) strava, updatesSection, supportSection, creditsSection, developer])),
                       const SizedBox(width: 24),
                       Expanded(child: stack([units, profile])),
                     ])
                   else
-                    stack([appearance, recording, training, units, profile, updatesSection, supportSection, creditsSection, developer]),
+                    stack([appearance, recording, training, if (strava != null) strava, units, profile, updatesSection, supportSection, creditsSection, developer]),
                 ],
               ),
             ),

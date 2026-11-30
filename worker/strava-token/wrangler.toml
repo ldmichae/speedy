@@ -1,0 +1,8 @@
+name = "strava-token"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET are secrets, never written here:
+#   npx wrangler secret put STRAVA_CLIENT_ID
+#   npx wrangler secret put STRAVA_CLIENT_SECRET
+# For `npx wrangler dev`, put them in .dev.vars (gitignored; see .dev.vars.example).

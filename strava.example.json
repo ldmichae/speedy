@@ -1,0 +1,4 @@
+{
+  "STRAVA_CLIENT_ID": "12345",
+  "STRAVA_TOKEN_URL": "http://localhost:8787/"
+}

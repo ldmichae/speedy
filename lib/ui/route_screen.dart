@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +16,8 @@ import 'gpx_import.dart';
 import 'route_controller.dart';
 import 'route_map.dart';
 import 'navigation.dart';
+import 'strava_controller.dart';
+import 'strava_ui.dart';
 import 'trainer_controller.dart';
 import 'units_controller.dart';
 import 'ride_session.dart';
@@ -54,6 +57,18 @@ class RoutesScreen extends ConsumerWidget {
           },
           child: const Icon(Icons.upload_file),
         ),
+        if (!kIsWeb && ref.watch(stravaProvider) != null) ...[
+          const SizedBox(height: 12),
+          FloatingActionButton.small(
+            heroTag: 'import-strava',
+            tooltip: 'Import from Strava',
+            onPressed: () async {
+              final r = await pickStravaRoute(context, ref);
+              if (r != null) ref.read(routesProvider.notifier).add(r);
+            },
+            child: const Icon(Icons.cloud_download_outlined),
+          ),
+        ],
         const SizedBox(height: 12),
         FloatingActionButton.extended(
           heroTag: 'draw-route',

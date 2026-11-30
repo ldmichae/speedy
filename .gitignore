@@ -50,3 +50,9 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Strava: build settings for local runs, and the token server's local secrets
+/strava.json
+worker/**/.dev.vars
+worker/**/node_modules/
+worker/**/.wrangler/
