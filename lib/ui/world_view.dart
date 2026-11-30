@@ -23,6 +23,8 @@ import 'dashboard_tiles.dart';
 import 'elevation_chart.dart';
 import 'compete_screen.dart' show ghostColor;
 import 'elevation_service.dart';
+import 'group_ride_screen.dart';
+import 'group_ride_controller.dart';
 import 'headlight_controller.dart';
 import 'ride_session.dart';
 import 'route_controller.dart';
@@ -648,19 +650,20 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
     if (!shown && _built) setState(() {}); // the world can be shown now
   }
 
-  void _syncRivals(List<Standing> standings) {
-    while (_rivalBikes.length > standings.length) {
+  /// Compete ghosts and group riders, each at [meters] along the course.
+  void _syncRivals(List<double> meters) {
+    while (_rivalBikes.length > meters.length) {
       _scene.remove(_rivalBikes.removeLast().root);
       _rivals.removeLast();
     }
-    while (_rivalBikes.length < standings.length) {
+    while (_rivalBikes.length < meters.length) {
       final bike = _Bike(ghostColor(_rivalBikes.length));
       _rivalBikes.add(bike);
       _rivals.add(MeterFollower());
       _scene.add(bike.root);
     }
-    for (final (i, s) in standings.indexed) {
-      _rivals[i].update(s.meters, _now);
+    for (final (i, m) in meters.indexed) {
+      _rivals[i].update(m, _now);
     }
   }
 
@@ -702,7 +705,10 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
     ref.listen(routeProgressProvider, (_, p) {
       if (p != null) _me.update(p.meters, _now);
     });
-    final standings = ref.watch(raceStandingsProvider);
+    final rivals = [
+      for (final s in ref.watch(raceStandingsProvider)) s.meters,
+      for (final r in ref.watch(groupRidersHereProvider)) r.meters,
+    ];
     final justRide = ref.watch(worldJustRideProvider);
     if (progress == null) return const RouteMapTile();
 
@@ -711,7 +717,7 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
     // so it is up from the start.
     if (_ready) {
       _syncCourse(progress);
-      _syncRivals(standings);
+      _syncRivals(rivals);
     }
 
     final surface = Theme.of(context).colorScheme.surface;
@@ -761,6 +767,7 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (!justRide) const GroupRideButton(),
                     if (!justRide) const _HeadlightButton(),
                     const _JustRideButton(),
                   ]),
@@ -839,14 +846,14 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
-                    // You, and the ghosts in their race colours, on the stage.
+                    // You, and the others in their bike colours, on the stage.
                     child: ElevationChart(
                       profile: profile,
                       height: profileHeight,
                       riderMeters: progress.stageMeters,
                       markers: [
-                        for (final (i, s) in standings.indexed)
-                          (s.meters, ghostColor(i)),
+                        for (final (i, m) in rivals.indexed)
+                          (m, ghostColor(i)),
                       ],
                     ),
                   ),

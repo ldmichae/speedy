@@ -1,0 +1,162 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:indoor_cycling/core/group_ride.dart';
+import 'package:indoor_cycling/core/route.dart';
+import 'package:indoor_cycling/ui/group_ride_controller.dart';
+import 'package:indoor_cycling/ui/ride_session.dart';
+import 'package:latlong2/latlong.dart';
+
+void main() {
+  test('codes are 6 readable characters, and typed ones are tidied', () {
+    final c = newGroupCode(Random(1));
+    expect(c, hasLength(6));
+    expect(parseGroupCode(c), c);
+    expect(c, isNot(matches(RegExp('[01IO]'))));
+    expect(parseGroupCode(' k7qx2p '), 'K7QX2P');
+    expect(parseGroupCode('K7QX'), isNull);
+    expect(parseGroupCode('K7QX2P/../x'), isNull);
+  });
+
+  test('messages from other riders are checked', () {
+    final m = readGroupMessage(
+        '{"id":"a","n":"  Ann  ","c":"R|1000","m":120.5,"w":250}')!;
+    expect((m.id, m.rider!.name, m.rider!.meters, m.rider!.watts),
+        ('a', 'Ann', 120.5, 250));
+    expect(readGroupMessage('{"id":"a","left":true}')!.rider, isNull);
+    final long = readGroupMessage(
+        '{"id":"a","n":"${'x' * 99}","c":"R","m":1,"w":99999}')!;
+    expect((long.rider!.name.length, long.rider!.watts), (24, null));
+    for (final junk in [
+      'nope',
+      '[]',
+      '{"n":"A","c":"R","m":1}', // no id
+      '{"id":"a","n":"A","c":"R","m":-1}',
+      '{"id":"a","n":"A","c":"R","m":"far"}',
+      42,
+    ]) {
+      expect(readGroupMessage(junk), isNull, reason: '$junk');
+    }
+  });
+
+  final route = SavedRoute('Loop', const [LatLng(0, 0), LatLng(0.009, 0)],
+      const [LatLng(0, 0), LatLng(0.009, 0)]);
+
+  /// What the room first sends a joiner.
+  String hello({bool started = false}) =>
+      jsonEncode({'route': route.toJson(), 'max': 2, 'started': started});
+
+  test('the group route survives the trip through the room', () {
+    final back = readGroupRoute(hello())!;
+    expect((back.route.name, back.max, back.started), ('Loop', 2, false));
+    expect(back.route.path, route.path);
+    expect(groupRouteMessage(route), startsWith('{"route"'));
+    expect(readGroupRoute('{"id":"a","n":"A","c":"R","m":1}'), isNull);
+    expect(readGroupRoute('{"route":{"name":"no path"},"max":2}'), isNull);
+    expect(readGroupRoute(groupRouteMessage(route)), isNull); // no size
+  });
+
+  late StreamController<Object?> incoming;
+  late List<String> sent;
+  Uri? dialled;
+  ProviderContainer open() {
+    incoming = StreamController<Object?>();
+    sent = [];
+    final c = ProviderContainer(overrides: [
+      groupRideUrlProvider.overrideWithValue(Uri.parse('wss://w.example/room/')),
+      groupSocketProvider.overrideWithValue((url) async {
+        dialled = url;
+        return (stream: incoming.stream, send: sent.add, close: () async {});
+      }),
+    ]);
+    addTearDown(c.dispose);
+    return c;
+  }
+
+  testWidgets('the host waits for everyone, then all count in together',
+      (t) async {
+    final c = open();
+    final group = c.read(groupRideProvider.notifier);
+    await group.host('K7QX2P', route, 2, 'Me');
+    expect(dialled.toString(), 'wss://w.example/room/K7QX2P?host&max=2');
+    expect(sent.first, groupRouteMessage(route));
+    expect(sent[1], '{"n":"Me"}'); // here, not riding yet
+
+    incoming.add('{"id":"a","n":"Ann"}');
+    await t.pump();
+    expect(c.read(groupRideProvider)!.full, isTrue);
+    group.start();
+    expect(sent.last, groupStartMessage);
+    expect(c.read(groupRideProvider)!.countdown, isNull); // until the room says
+
+    incoming.add(groupStartMessage);
+    await t.pump();
+    expect(c.read(groupRideProvider)!.countdown, 5);
+    await t.pump(const Duration(seconds: 4));
+    expect(c.read(groupRideProvider)!.countdown, 1);
+    expect(c.read(routeRunProvider), isNull);
+    await t.pump(const Duration(seconds: 1));
+    expect(c.read(groupRideProvider)!.started, isTrue);
+    expect(c.read(routeRunProvider)!.course.name, 'Loop');
+    group.leave();
+  });
+
+  testWidgets('a joiner gets the route, and riders come and go', (t) async {
+    final c = open();
+    final group = c.read(groupRideProvider.notifier);
+    await group.join('K7QX2P', 'Me');
+    expect(dialled.toString(), 'wss://w.example/room/K7QX2P');
+    group.start(); // only the host can
+    expect(sent.contains(groupStartMessage), isFalse);
+
+    incoming.add(hello());
+    await t.pump();
+    final g = c.read(groupRideProvider)!;
+    expect((g.route!.name, g.max, g.started), ('Loop', 2, false));
+    expect(c.read(routeRunProvider), isNull); // waits for the start
+
+    incoming.add('{"id":"a","n":"Ann","c":"R|1000","m":50}');
+    await t.pump();
+    expect(c.read(groupRideProvider)!.riders['a']!.meters, 50);
+    incoming.add('{"id":"a","left":true}');
+    await t.pump();
+    expect(c.read(groupRideProvider)!.riders, isEmpty);
+
+    await incoming.close(); // the server went away
+    await t.pump();
+    expect(c.read(groupRideProvider)!.error, isNotNull);
+    group.leave();
+    expect(c.read(groupRideProvider), isNull);
+  });
+
+  testWidgets('joining after the start rides straight away', (t) async {
+    final c = open();
+    await c.read(groupRideProvider.notifier).join('K7QX2P', 'Me');
+    incoming.add(hello(started: true));
+    await t.pump(const Duration(seconds: 1));
+    expect(c.read(routeRunProvider)!.course.name, 'Loop');
+    c.read(groupRideProvider.notifier).leave();
+  });
+
+  testWidgets('the host may start without everyone', (t) async {
+    final c = open();
+    final group = c.read(groupRideProvider.notifier);
+    await group.host('K7QX2P', route, 4, 'Me');
+    group.start();
+    expect(sent.last, groupStartMessage);
+    group.leave();
+  });
+
+  test('a server that cannot be reached says so', () async {
+    final c = ProviderContainer(overrides: [
+      groupRideUrlProvider.overrideWithValue(Uri.parse('wss://w.example/room/')),
+      groupSocketProvider.overrideWithValue((_) async => throw Exception()),
+    ]);
+    addTearDown(c.dispose);
+    await c.read(groupRideProvider.notifier).join('K7QX2P', 'Me');
+    expect(c.read(groupRideProvider)!.error, isNotNull);
+  });
+}

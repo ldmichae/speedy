@@ -19,7 +19,7 @@ jobs:
       - run: flutter pub get
       # The in-app updater compares this to the latest release tag.
       # Strava stays hidden unless both repository variables are set.
-      - run: flutter build windows --release --build-name=$('${{ github.ref_name }}'.TrimStart('v')) --dart-define=STRAVA_CLIENT_ID=${{ vars.STRAVA_CLIENT_ID }} --dart-define=STRAVA_TOKEN_URL=${{ vars.STRAVA_TOKEN_URL }}
+      - run: flutter build windows --release --build-name=$('${{ github.ref_name }}'.TrimStart('v')) --dart-define=STRAVA_CLIENT_ID=${{ vars.STRAVA_CLIENT_ID }} --dart-define=STRAVA_TOKEN_URL=${{ vars.STRAVA_TOKEN_URL }} --dart-define=GROUP_RIDE_URL=${{ vars.GROUP_RIDE_URL }}
       - name: Zip
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath indoor_cycling-${{ github.ref_name }}-windows.zip
       - name: Publish release

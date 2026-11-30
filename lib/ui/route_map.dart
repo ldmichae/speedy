@@ -68,21 +68,24 @@ List<Widget> mapBaseLayers(WidgetRef ref,
       ),
     ];
 
-/// The blue "you are here" dot.
-Marker riderMarker(LatLng at) => Marker(
-      point: at,
-      width: 22,
-      height: 22,
-      child: DecoratedBox(
-        key: const Key('riderDot'),
-        decoration: BoxDecoration(
-          color: const Color(0xFF2563EB),
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 3),
-          boxShadow: const [BoxShadow(blurRadius: 4, color: Colors.black45)],
-        ),
-      ),
-    );
+/// The blue "you are here" dot; or, with a [name], another rider's.
+Marker riderMarker(LatLng at, {Color color = const Color(0xFF2563EB), String? name}) {
+  final dot = DecoratedBox(
+    key: name == null ? const Key('riderDot') : null,
+    decoration: BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      border: Border.all(color: Colors.white, width: 3),
+      boxShadow: const [BoxShadow(blurRadius: 4, color: Colors.black45)],
+    ),
+  );
+  return Marker(
+    point: at,
+    width: 22,
+    height: 22,
+    child: name == null ? dot : Tooltip(message: name, child: dot),
+  );
+}
 
 Polyline routeLine(List<LatLng> path, {double width = 5}) => Polyline(
       points: path,

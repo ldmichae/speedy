@@ -5,6 +5,7 @@ import '../devices/trainer.dart';
 import 'connect_view.dart';
 import 'dashboard_view.dart';
 import 'compete_screen.dart';
+import 'group_ride_screen.dart';
 import 'history_screen.dart';
 import 'layout.dart';
 import 'navigation.dart';
@@ -39,6 +40,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         AppPage.routes => const RoutesScreen(),
         AppPage.tours => const ToursScreen(),
         AppPage.compete => const CompeteScreen(),
+        AppPage.group => const GroupRideScreen(),
         AppPage.plans => const PlansScreen(),
         AppPage.history => const HistoryScreen(),
         AppPage.preferences => const PreferencesScreen(),
@@ -84,6 +86,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     final content = Column(children: [
       const UpdateBanner(),
+      const GroupBanner(),
       Expanded(child: body),
     ]);
 

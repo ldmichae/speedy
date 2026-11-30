@@ -8,6 +8,7 @@ import '../core/units.dart';
 import 'compete_controller.dart';
 import 'compete_screen.dart';
 import 'elevation_chart.dart';
+import 'group_ride_controller.dart';
 import 'route_controller.dart';
 import 'route_map.dart';
 import 'units_controller.dart';
@@ -88,6 +89,13 @@ class _RouteMapTileState extends ConsumerState<RouteMapTile> {
               onPressed: () =>                  ref.read(pageProvider.notifier).state = AppPage.routes,
               child: const Text('Choose a route'),
             ),
+            if (ref.watch(groupRideUrlProvider) != null)
+              TextButton(
+                key: const Key('joinGroup'),
+                onPressed: () =>
+                    ref.read(pageProvider.notifier).state = AppPage.group,
+                child: const Text('Join a group ride'),
+              ),
           ]),
         ),
       );
@@ -128,7 +136,13 @@ class _RouteMapTileState extends ConsumerState<RouteMapTile> {
                         ? _overlayHeight
                         : 0),
                 PolylineLayer(polylines: [routeLine(r.path)]),
-                MarkerLayer(markers: [riderMarker(progress.position)]),
+                MarkerLayer(markers: [
+                  // Group riders in their World view bike colours, you on top.
+                  for (final (i, g) in ref.watch(groupRidersHereProvider).indexed)
+                    riderMarker(progress.course.positionAt(g.meters),
+                        color: ghostColor(i), name: g.name),
+                  riderMarker(progress.position),
+                ]),
               ],
             ),
             Positioned(
