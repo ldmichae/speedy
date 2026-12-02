@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../devices/zwift/zwift_controller.dart';
 
@@ -30,6 +31,11 @@ class ControllerButtonAction extends Action<ControllerButtonIntent> {
     return true; // tells pressControllerButton it was handled
   }
 }
+
+/// Where ShifterController sends each new face-button press; tests swap it
+/// to count presses.
+final controllerButtonProvider =
+    Provider<void Function(ZwiftButton)>((ref) => pressControllerButton);
 
 /// The ride screen first, while it has focus. Anywhere else the controller
 /// is a D-pad: the arrows move focus, A presses, B backs out of a dialog or

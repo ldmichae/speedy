@@ -7,6 +7,7 @@ import 'package:indoor_cycling/devices/ble/ble_transport.dart';
 import 'package:indoor_cycling/devices/ble/uuids.dart';
 import 'package:indoor_cycling/devices/trainer.dart';
 import 'package:indoor_cycling/devices/zwift/zwift_controller.dart';
+import 'package:indoor_cycling/ui/controller_buttons.dart';
 import 'package:indoor_cycling/ui/ride_session.dart';
 import 'package:indoor_cycling/ui/shifter_controller.dart';
 import 'package:indoor_cycling/ui/trainer_controller.dart';
@@ -119,6 +120,69 @@ void main() {
       expect(parseZwiftShift(bytes([0x15])), isNull);
       expect(parseZwiftShift(bytes([0x23, 0x08, 0xff])), isNull);
       expect(parseZwiftShift(bytes([])), isNull);
+    });
+  });
+
+  group('face buttons through the shifter', () {
+    late StreamController<Uint8List> buttons;
+    late List<ZwiftButton> presses;
+
+    /// A Play notification: [hand] 0 right, 1 left; [held] the fields 2-5
+    /// (top, left, right, bottom) held down.
+    Uint8List play(int hand, [Set<int> held = const {}]) => bytes([
+          0x07, 0x08, hand,
+          for (var f = 2; f <= 5; f++) ...[f << 3, held.contains(f) ? 0 : 1],
+        ]);
+
+    Future<void> send(Uint8List b) async {
+      buttons.add(b);
+      await pumpEventQueue();
+    }
+
+    setUp(() async {
+      buttons = StreamController<Uint8List>.broadcast();
+      presses = [];
+      final container = ProviderContainer(overrides: [
+        bleTransportProvider
+            .overrideWithValue(ShifterTransport(buttons.stream)),
+        controllerButtonProvider.overrideWithValue(presses.add),
+      ]);
+      addTearDown(container.dispose);
+      await container
+          .read(shifterControllerProvider.notifier)
+          .connectTo(const BleScanResult(id: 'z', name: 'Zwift Play'));
+    });
+
+    test('a held button repeating in later packets presses once', () async {
+      await send(play(0, {4})); // A
+      await send(play(0, {4}));
+      await send(play(0, {4}));
+      expect(presses, [ZwiftButton.a]);
+      await send(ride(ZwiftButton.y.mask));
+      await send(ride(ZwiftButton.y.mask));
+      expect(presses, [ZwiftButton.a, ZwiftButton.y]);
+    });
+
+    test('released then pressed again presses twice', () async {
+      await send(play(0, {4}));
+      await send(play(0));
+      await send(play(0, {4}));
+      expect(presses, [ZwiftButton.a, ZwiftButton.a]);
+    });
+
+    test("one hand's packets leave the other hand's held buttons alone",
+        () async {
+      await send(play(1, {2})); // left: up held
+      await send(play(0)); // right: nothing, up still held
+      await send(play(1, {2})); // up repeats: no new press
+      await send(play(0, {5})); // right: B
+      await send(play(1, {2, 5})); // left: down added while up stays held
+      expect(presses, [ZwiftButton.up, ZwiftButton.b, ZwiftButton.down]);
+
+      await send(play(1)); // left released
+      await send(play(1, {2}));
+      expect(presses.last, ZwiftButton.up);
+      expect(presses, hasLength(4));
     });
   });
 

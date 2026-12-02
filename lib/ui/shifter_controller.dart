@@ -137,7 +137,7 @@ class ShifterController extends Notifier<ShifterState> {
           debugPrint('Zwift button ${b.name} <- '
               '${bytes.map((x) => x.toRadixString(16).padLeft(2, '0')).join(' ')}');
         }
-        pressControllerButton(b);
+        ref.read(controllerButtonProvider)(b);
       }
     }
     final p = parseZwiftShift(bytes);
