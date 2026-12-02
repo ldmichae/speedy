@@ -7,6 +7,7 @@ import 'package:indoor_cycling/devices/ble/ble_transport.dart';
 import 'package:indoor_cycling/devices/ble/uuids.dart';
 import 'package:indoor_cycling/devices/trainer.dart';
 import 'package:indoor_cycling/devices/zwift/zwift_controller.dart';
+import 'package:indoor_cycling/ui/controller_buttons.dart';
 import 'package:indoor_cycling/ui/ride_session.dart';
 import 'package:indoor_cycling/ui/shifter_controller.dart';
 import 'package:indoor_cycling/ui/trainer_controller.dart';
@@ -32,7 +33,11 @@ List<int> varint(int v) => [
 Uint8List ride(int held) =>
     bytes([0x23, 0x08, ...varint(0x3ffff & ~held), 0x1a, 0x02, 0x08, 0x00]);
 
+Set<ZwiftButton> held(Map<ZwiftButton, bool>? m) =>
+    {for (final e in m!.entries) if (e.value) e.key};
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized(); // disconnect resets focus rings
   group('parseZwiftShift', () {
     test('Click: plus is up, minus is down, 1 is released', () {
       expect(parseZwiftShift(bytes([0x37, 0x08, 0x00, 0x10, 0x01])),
@@ -63,12 +68,13 @@ void main() {
           parseZwiftShift(ride(0x0100)), (up: false, down: true, light: false));
       expect(
           parseZwiftShift(ride(0x0200)), (up: false, down: true, light: false));
-      // Power-up and the other buttons switch the headlight; on/off does not.
-      for (final b in [0x0400, 0x4000, 0x0001, 0x0080]) {
+      // Power-up switches the headlight; on/off and face buttons do not.
+      for (final b in [0x0400, 0x4000]) {
         expect(parseZwiftShift(ride(b)), (up: false, down: false, light: true));
       }
-      expect(parseZwiftShift(ride(0x0800)),
-          (up: false, down: false, light: false));
+      for (final b in [0x0800, 0x0001, 0x0080]) {
+        expect(parseZwiftShift(ride(b)), (up: false, down: false, light: false));
+      }
     });
 
     test('Click v2, as captured from one', () {
@@ -78,11 +84,105 @@ void main() {
           (up: false, down: true, light: false)); // easier
     });
 
+    test('Play face buttons: Y Z A B on the right, arrows on the left', () {
+      // Field 1 hand, then fields 2-5 (top, left, right, bottom), 1 released.
+      Uint8List play(int hand, int pressedField) => bytes([
+            0x07, 0x08, hand,
+            for (var f = 2; f <= 5; f++) ...[f << 3, f == pressedField ? 0 : 1],
+          ]);
+      const right = [ZwiftButton.y, ZwiftButton.z, ZwiftButton.a, ZwiftButton.b];
+      const left = [
+        ZwiftButton.up, ZwiftButton.left, ZwiftButton.right, ZwiftButton.down,
+      ];
+      for (var i = 0; i < 4; i++) {
+        // Only that hand's four are reported.
+        expect(parseZwiftButtons(play(0, i + 2)),
+            {for (final b in right) b: b == right[i]});
+        expect(parseZwiftButtons(play(1, i + 2)),
+            {for (final b in left) b: b == left[i]});
+      }
+      expect(held(parseZwiftButtons(play(0, 0))), isEmpty);
+      // Shoulder alone is a shift, not a face button.
+      expect(held(parseZwiftButtons(bytes([0x07, 0x08, 0x00, 0x30, 0x00]))),
+          isEmpty);
+    });
+
+    test('Ride face buttons by bit', () {
+      for (final b in ZwiftButton.values) {
+        expect(held(parseZwiftButtons(ride(b.mask))), {b});
+      }
+      expect(held(parseZwiftButtons(ride(0x1000))), isEmpty);
+      expect(parseZwiftButtons(bytes([0x19, 0x08, 0x50])), isNull);
+    });
+
     test('battery, keep-alive and truncated packets are ignored', () {
       expect(parseZwiftShift(bytes([0x19, 0x08, 0x50])), isNull);
       expect(parseZwiftShift(bytes([0x15])), isNull);
       expect(parseZwiftShift(bytes([0x23, 0x08, 0xff])), isNull);
       expect(parseZwiftShift(bytes([])), isNull);
+    });
+  });
+
+  group('face buttons through the shifter', () {
+    late StreamController<Uint8List> buttons;
+    late List<ZwiftButton> presses;
+
+    /// A Play notification: [hand] 0 right, 1 left; [held] the fields 2-5
+    /// (top, left, right, bottom) held down.
+    Uint8List play(int hand, [Set<int> held = const {}]) => bytes([
+          0x07, 0x08, hand,
+          for (var f = 2; f <= 5; f++) ...[f << 3, held.contains(f) ? 0 : 1],
+        ]);
+
+    Future<void> send(Uint8List b) async {
+      buttons.add(b);
+      await pumpEventQueue();
+    }
+
+    setUp(() async {
+      buttons = StreamController<Uint8List>.broadcast();
+      presses = [];
+      final container = ProviderContainer(overrides: [
+        bleTransportProvider
+            .overrideWithValue(ShifterTransport(buttons.stream)),
+        controllerButtonProvider.overrideWithValue(presses.add),
+      ]);
+      addTearDown(container.dispose);
+      await container
+          .read(shifterControllerProvider.notifier)
+          .connectTo(const BleScanResult(id: 'z', name: 'Zwift Play'));
+    });
+
+    test('a held button repeating in later packets presses once', () async {
+      await send(play(0, {4})); // A
+      await send(play(0, {4}));
+      await send(play(0, {4}));
+      expect(presses, [ZwiftButton.a]);
+      await send(ride(ZwiftButton.y.mask));
+      await send(ride(ZwiftButton.y.mask));
+      expect(presses, [ZwiftButton.a, ZwiftButton.y]);
+    });
+
+    test('released then pressed again presses twice', () async {
+      await send(play(0, {4}));
+      await send(play(0));
+      await send(play(0, {4}));
+      expect(presses, [ZwiftButton.a, ZwiftButton.a]);
+    });
+
+    test("one hand's packets leave the other hand's held buttons alone",
+        () async {
+      await send(play(1, {2})); // left: up held
+      await send(play(0)); // right: nothing, up still held
+      await send(play(1, {2})); // up repeats: no new press
+      await send(play(0, {5})); // right: B
+      await send(play(1, {2, 5})); // left: down added while up stays held
+      expect(presses, [ZwiftButton.up, ZwiftButton.b, ZwiftButton.down]);
+
+      await send(play(1)); // left released
+      await send(play(1, {2}));
+      expect(presses.last, ZwiftButton.up);
+      expect(presses, hasLength(4));
     });
   });
 

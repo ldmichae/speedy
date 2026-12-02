@@ -19,8 +19,9 @@ final zwiftRideOn = Uint8List.fromList(ascii.encode('RideOn'));
 const _clickMsg = 0x37, _playMsg = 0x07, _rideMsg = 0x23;
 
 /// Which buttons are held in one async notification: the shift buttons, and
-/// any other button but on/off ([light], the headlight). Null for battery,
-/// keep-alive and anything unreadable. A button reads 0 when held.
+/// a Ride's power-up buttons ([light], the headlight); the face buttons are
+/// [parseZwiftButtons]. Null for battery, keep-alive and anything unreadable.
+/// A button reads 0 when held.
 ({bool up, bool down, bool light})? parseZwiftShift(Uint8List b) {
   if (b.isEmpty) return null;
   try {
@@ -29,8 +30,6 @@ const _clickMsg = 0x37, _playMsg = 0x07, _rideMsg = 0x23;
       // Click v1 has only the two shift buttons, so no headlight button.
       case _clickMsg: // field 1 plus, field 2 minus
         return (up: f[1] == 0, down: f[2] == 0, light: false);
-      // shortcut: Play's face buttons are not read; map one if Play riders
-      // want the headlight.
       case _playMsg: // field 1 says which hand (0 = right), field 6 shoulder
         final shoulder = f[6] == 0;
         final right = f[1] == 0;
@@ -45,10 +44,59 @@ const _clickMsg = 0x37, _playMsg = 0x07, _rideMsg = 0x23;
         return (
           up: held(0x1000) || held(0x2000),
           down: held(0x0100) || held(0x0200),
-          // The arrows, A/B/Y/Z and power-ups: whichever extra buttons this
-          // model has. Not on/off (0x0800, 0x8000).
-          light: ~m & 0x44ff != 0,
+          // Power-up, left or right.
+          light: ~m & 0x4400 != 0,
         );
+    }
+  } on RangeError {
+    // Truncated packet.
+  }
+  return null;
+}
+
+/// The face buttons: arrows on the left controller, Y/B/Z/A on the right.
+/// [mask] is the button's bit in a Ride / Click v2 bitmap.
+enum ZwiftButton {
+  left(0x01),
+  up(0x02),
+  right(0x04),
+  down(0x08),
+  a(0x10),
+  b(0x20),
+  y(0x40),
+  z(0x80);
+
+  const ZwiftButton(this.mask);
+  final int mask;
+}
+
+/// The face buttons one async notification reports on, and whether each is
+/// held. A Play sends each hand separately, so only that hand's four. Null
+/// for battery, keep-alive and anything unreadable.
+// Play layout confirmed on a pair of Play controllers. shortcut: the Ride
+// bitmap bits come from community protocol notes, unchecked on a Ride; the
+// debug log in ShifterController shows what actually arrives.
+Map<ZwiftButton, bool>? parseZwiftButtons(Uint8List b) {
+  if (b.isEmpty) return null;
+  try {
+    final f = _varints(b, 1);
+    switch (b[0]) {
+      case _clickMsg:
+        return {};
+      // Fields 2-5 are the pad's top, left, right and bottom buttons: Y Z A B
+      // on the right controller (field 1 = 0), up left right down on the left.
+      case _playMsg:
+        final right = f[1] == 0;
+        return {
+          right ? ZwiftButton.y : ZwiftButton.up: f[2] == 0,
+          right ? ZwiftButton.z : ZwiftButton.left: f[3] == 0,
+          right ? ZwiftButton.a : ZwiftButton.right: f[4] == 0,
+          right ? ZwiftButton.b : ZwiftButton.down: f[5] == 0,
+        };
+      case _rideMsg:
+        final m = f[1];
+        if (m == null) return null;
+        return {for (final x in ZwiftButton.values) x: m & x.mask == 0};
     }
   } on RangeError {
     // Truncated packet.

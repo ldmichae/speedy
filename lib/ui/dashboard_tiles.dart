@@ -16,6 +16,7 @@ import 'rider_profile_controller.dart';
 import 'trainer_controller.dart';
 import 'units_controller.dart';
 import 'ride_session.dart';
+import 'ride_commands.dart' show ergStepProvider, ergSteps;
 
 String _whole(num? v) => v == null ? '—' : v.round().toString();
 
@@ -295,11 +296,9 @@ class _ErgTile extends ConsumerStatefulWidget {
 }
 
 class _ErgTileState extends ConsumerState<_ErgTile> {
-  static const _steps = [5, 10, 25];
-  int _step = 5;
-
   @override
   Widget build(BuildContext context) {
+    final step = ref.watch(ergStepProvider);
     final target =
         ref.watch(trainerControllerProvider.select((s) => s.targetWatts));
     final lock = ref.watch(targetLockProvider);
@@ -337,7 +336,7 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         child: Row(children: [
-          button(-_step),
+          button(-step),
           Expanded(
             child:
                 Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -384,14 +383,15 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
                     ),
                     onPressed: following
                         ? null
-                        : () => setState(() => _step = _steps[
-                            (_steps.indexOf(_step) + 1) % _steps.length]),
-                    child: Text('±$_step W'),
+                        : () => ref.read(ergStepProvider.notifier).state =
+                            ergSteps[(ergSteps.indexOf(step) + 1) %
+                                ergSteps.length],
+                    child: Text('±$step W'),
                   ),
                 ),
             ]),
           ),
-          button(_step),
+          button(step),
         ]),
       ),
     );

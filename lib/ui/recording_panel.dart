@@ -6,6 +6,7 @@ import 'format.dart';
 import 'layout.dart';
 import 'power_fun.dart';
 import 'recorder_controller.dart';
+import 'ride_commands.dart' show recordButtonFocusProvider;
 
 /// Asks to save, discard or keep riding, and does it.
 Future<void> endRide(BuildContext context, WidgetRef ref) async {
@@ -31,6 +32,8 @@ Future<void> endRide(BuildContext context, WidgetRef ref) async {
       ),
       actions: [
         TextButton(
+            // The safe choice, focused so a controller has a start point.
+            autofocus: true,
             onPressed: () => Navigator.pop(ctx, StopChoice.keepGoing),
             child: const Text('Keep riding')),
         TextButton(
@@ -77,11 +80,14 @@ class WorkoutBar extends ConsumerWidget {
     final touch = isTouchUi(context);
     final big = Size(0, touch ? 64 : 48);
     final label = theme.textTheme.titleMedium;
+    // One node: only one of Record, Pause and Resume shows at a time.
+    final focus = ref.watch(recordButtonFocusProvider);
 
     final primary = switch (rec.status) {
       RecStatus.idle => Tooltip(
           message: 'Start recording (Space)',
           child: FilledButton.icon(
+            focusNode: focus,
             style: FilledButton.styleFrom(minimumSize: big, textStyle: label),
             onPressed: c.start,
             icon: const Icon(Icons.fiber_manual_record),
@@ -91,6 +97,7 @@ class WorkoutBar extends ConsumerWidget {
       RecStatus.recording => Tooltip(
           message: 'Pause (Space)',
           child: FilledButton.tonalIcon(
+            focusNode: focus,
             style: FilledButton.styleFrom(minimumSize: big, textStyle: label),
             onPressed: c.pause,
             icon: const Icon(Icons.pause),
@@ -100,6 +107,7 @@ class WorkoutBar extends ConsumerWidget {
       RecStatus.paused => Tooltip(
           message: 'Resume (Space)',
           child: FilledButton.icon(
+            focusNode: focus,
             style: FilledButton.styleFrom(minimumSize: big, textStyle: label),
             onPressed: c.resume,
             icon: const Icon(Icons.play_arrow),
