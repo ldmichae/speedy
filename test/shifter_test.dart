@@ -32,7 +32,11 @@ List<int> varint(int v) => [
 Uint8List ride(int held) =>
     bytes([0x23, 0x08, ...varint(0x3ffff & ~held), 0x1a, 0x02, 0x08, 0x00]);
 
+Set<ZwiftButton> held(Map<ZwiftButton, bool>? m) =>
+    {for (final e in m!.entries) if (e.value) e.key};
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized(); // disconnect resets focus rings
   group('parseZwiftShift', () {
     test('Click: plus is up, minus is down, 1 is released', () {
       expect(parseZwiftShift(bytes([0x37, 0x08, 0x00, 0x10, 0x01])),
@@ -63,12 +67,13 @@ void main() {
           parseZwiftShift(ride(0x0100)), (up: false, down: true, light: false));
       expect(
           parseZwiftShift(ride(0x0200)), (up: false, down: true, light: false));
-      // Power-up and the other buttons switch the headlight; on/off does not.
-      for (final b in [0x0400, 0x4000, 0x0001, 0x0080]) {
+      // Power-up switches the headlight; on/off and face buttons do not.
+      for (final b in [0x0400, 0x4000]) {
         expect(parseZwiftShift(ride(b)), (up: false, down: false, light: true));
       }
-      expect(parseZwiftShift(ride(0x0800)),
-          (up: false, down: false, light: false));
+      for (final b in [0x0800, 0x0001, 0x0080]) {
+        expect(parseZwiftShift(ride(b)), (up: false, down: false, light: false));
+      }
     });
 
     test('Click v2, as captured from one', () {
@@ -76,6 +81,37 @@ void main() {
           (up: true, down: false, light: false)); // harder
       expect(parseZwiftShift(bytes([0x23, 0x08, 0xff, 0xfd, 0xff, 0xff, 0x0f])),
           (up: false, down: true, light: false)); // easier
+    });
+
+    test('Play face buttons: Y Z A B on the right, arrows on the left', () {
+      // Field 1 hand, then fields 2-5 (top, left, right, bottom), 1 released.
+      Uint8List play(int hand, int pressedField) => bytes([
+            0x07, 0x08, hand,
+            for (var f = 2; f <= 5; f++) ...[f << 3, f == pressedField ? 0 : 1],
+          ]);
+      const right = [ZwiftButton.y, ZwiftButton.z, ZwiftButton.a, ZwiftButton.b];
+      const left = [
+        ZwiftButton.up, ZwiftButton.left, ZwiftButton.right, ZwiftButton.down,
+      ];
+      for (var i = 0; i < 4; i++) {
+        // Only that hand's four are reported.
+        expect(parseZwiftButtons(play(0, i + 2)),
+            {for (final b in right) b: b == right[i]});
+        expect(parseZwiftButtons(play(1, i + 2)),
+            {for (final b in left) b: b == left[i]});
+      }
+      expect(held(parseZwiftButtons(play(0, 0))), isEmpty);
+      // Shoulder alone is a shift, not a face button.
+      expect(held(parseZwiftButtons(bytes([0x07, 0x08, 0x00, 0x30, 0x00]))),
+          isEmpty);
+    });
+
+    test('Ride face buttons by bit', () {
+      for (final b in ZwiftButton.values) {
+        expect(held(parseZwiftButtons(ride(b.mask))), {b});
+      }
+      expect(held(parseZwiftButtons(ride(0x1000))), isEmpty);
+      expect(parseZwiftButtons(bytes([0x19, 0x08, 0x50])), isNull);
     });
 
     test('battery, keep-alive and truncated packets are ignored', () {

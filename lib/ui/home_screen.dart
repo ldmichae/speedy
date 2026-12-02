@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../devices/trainer.dart';
 import 'connect_view.dart';
+import 'controller_buttons.dart';
+import 'ride_commands.dart' show rideFocusProvider;
 import 'dashboard_view.dart';
 import 'compete_screen.dart';
 import 'group_ride_screen.dart';
@@ -33,6 +35,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// Pages are built the first time they are opened, then kept alive, so the
   /// ride dashboard (and its screen wake lock) survives a look at History.
   final _opened = <AppPage>{AppPage.ride};
+
+  final _scaffold = GlobalKey<ScaffoldState>();
+  final _dockFocus = FocusNode(debugLabel: 'dock', skipTraversal: true);
+
+  @override
+  void dispose() {
+    _dockFocus.dispose();
+    super.dispose();
+  }
+
+  /// Focus on the current page's entry in the dock, or the drawer opened.
+  void _openMenu() {
+    final s = _scaffold.currentState;
+    // shortcut: the drawer opens but focus may stay on the page behind it;
+    // move it in if controllers get used on narrow windows.
+    if (s != null && s.hasDrawer) return s.openDrawer();
+    // The rail's collapse button comes first, then one entry per page.
+    final items = _dockFocus.traversalDescendants.toList();
+    if (items.isEmpty) return;
+    final i = ref.read(pageProvider).index + 1;
+    items[i < items.length ? i : items.length - 1].requestFocus();
+  }
 
   Widget _page(AppPage p) => switch (p) {
         AppPage.ride => const _RidePage(),
@@ -75,6 +99,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.listen(nextStageProvider, (_, next) {
       if (next != null) _offerStage(next);
     });
+    // Back on the ride page (from the dock, or a ride started elsewhere),
+    // the ride screen takes focus again for the keys and controller buttons.
+    ref.listen(pageProvider, (_, p) {
+      if (p == AppPage.ride) {
+        WidgetsBinding.instance.addPostFrameCallback(
+            (_) => ref.read(rideFocusProvider).requestFocus());
+      }
+    });
     _opened.add(page);
     final body = IndexedStack(
       index: page.index,
@@ -90,12 +122,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       Expanded(child: body),
     ]);
 
-    return LayoutBuilder(builder: (context, box) {
+    final frame = LayoutBuilder(builder: (context, box) {
       if (box.maxWidth >= dockMinWidth) {
         return Scaffold(
+          key: _scaffold,
           body: SafeArea(
             child: Row(children: [
-              const _Dock(),
+              Focus(focusNode: _dockFocus, child: const _Dock()),
               const VerticalDivider(width: 1),
               Expanded(child: content),
             ]),
@@ -103,6 +136,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         );
       }
       return Scaffold(
+        key: _scaffold,
         appBar: AppBar(
           toolbarHeight: 48,
           title: Text(page.label),
@@ -111,6 +145,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         body: SafeArea(child: content),
       );
     });
+    return Actions(
+      actions: {
+        OpenMenuIntent: CallbackAction<OpenMenuIntent>(
+            onInvoke: (_) => _openMenu()),
+      },
+      child: frame,
+    );
   }
 }
 
@@ -167,8 +208,13 @@ class _Dock extends ConsumerWidget {
       minExtendedWidth: dockExpandedWidth,
       labelType: NavigationRailLabelType.none,
       selectedIndex: page.index,
-      onDestinationSelected: (i) =>
-          ref.read(pageProvider.notifier).state = AppPage.values[i],
+      onDestinationSelected: (i) {
+        ref.read(pageProvider.notifier).state = AppPage.values[i];
+        // Already on the ride page, so HomeScreen's listener won't fire.
+        if (AppPage.values[i] == AppPage.ride) {
+          ref.read(rideFocusProvider).requestFocus();
+        }
+      },
       leading: Padding(
         padding: const EdgeInsets.only(top: 8, bottom: 8),
         child: expanded

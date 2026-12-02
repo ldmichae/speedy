@@ -1,12 +1,14 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../devices/ble/ble_transport.dart';
 import '../devices/ble/device_scanner.dart';
 import '../devices/trainer.dart';
 import '../devices/zwift/zwift_controller.dart';
+import 'controller_buttons.dart';
 import 'ride_commands.dart';
 import 'trainer_controller.dart';
 
@@ -44,15 +46,17 @@ class ShifterState {
       );
 }
 
-/// A Zwift Click, Play or Ride. Its shift buttons do what the arrow keys do
-/// (see [RideCommands.nudge]): a virtual gear on the road, 5 W in ERG. On a
-/// Ride or Click v2 its other buttons switch the headlight.
+/// A Zwift Click, Play or Ride. Its shift buttons shift a virtual gear on the
+/// road, or move the target by the ERG step (see [RideCommands.nudge]). The
+/// face buttons go to [pressControllerButton]; a Ride's power-up buttons
+/// switch the headlight.
 class ShifterController extends Notifier<ShifterState> {
   DeviceScanner? _scanner;
   String? _deviceId;
   StreamSubscription<Object?>? _buttonSub, _syncSub, _connSub;
   // Held at the last notification.
   bool _up = false, _down = false, _light = false;
+  final _held = <ZwiftButton>{};
 
   BleTransport get _transport => ref.read(bleTransportProvider);
   DeviceScanner get _scan => _scanner ??= DeviceScanner(_transport);
@@ -123,12 +127,26 @@ class ShifterController extends Notifier<ShifterState> {
 
   /// Shifts once per press: a held button repeats in later notifications.
   void _onButtons(Uint8List bytes) {
+    // A Play notification reports one hand's buttons; leave the other's be.
+    for (final MapEntry(key: b, value: down)
+        in (parseZwiftButtons(bytes) ?? const {}).entries) {
+      if (!down) {
+        _held.remove(b);
+      } else if (_held.add(b)) {
+        if (kDebugMode) {
+          debugPrint('Zwift button ${b.name} <- '
+              '${bytes.map((x) => x.toRadixString(16).padLeft(2, '0')).join(' ')}');
+        }
+        pressControllerButton(b);
+      }
+    }
     final p = parseZwiftShift(bytes);
     if (p == null) return;
     final commands = ref.read(rideCommandsProvider);
-    // Like the arrow keys: a gear on the road, 5 W in ERG.
-    if (p.up && !_up) commands.nudge(5);
-    if (p.down && !_down) commands.nudge(-5);
+    // A gear on the road, the ERG tile's step in ERG.
+    final step = ref.read(ergStepProvider);
+    if (p.up && !_up) commands.nudge(step);
+    if (p.down && !_down) commands.nudge(-step);
     if (p.light && !_light) commands.toggleHeadlight();
     _up = p.up;
     _down = p.down;
@@ -146,6 +164,9 @@ class ShifterController extends Notifier<ShifterState> {
     await _connSub?.cancel();
     _buttonSub = _syncSub = _connSub = null;
     _up = _down = _light = false;
+    _held.clear();
+    // Focus rings were shown for the controller; back to mouse and touch.
+    FocusManager.instance.highlightStrategy = FocusHighlightStrategy.automatic;
     final id = _deviceId;
     _deviceId = null;
     if (id != null) {

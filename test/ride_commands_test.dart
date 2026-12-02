@@ -9,6 +9,8 @@ import 'package:indoor_cycling/ui/recorder_controller.dart';
 import 'package:indoor_cycling/ui/ride_commands.dart';
 import 'package:indoor_cycling/ui/ride_session.dart';
 import 'package:indoor_cycling/ui/trainer_controller.dart';
+import 'package:indoor_cycling/ui/ride_view_controller.dart';
+import 'package:indoor_cycling/ui/world_view.dart' show worldJustRideProvider;
 
 import 'simulation_test.dart' show route;
 
@@ -94,6 +96,27 @@ void main() {
     space();
     expect(status(), RecStatus.recording);
     c.read(recorderProvider.notifier).discard();
+  });
+
+  test('views wrap round; the ERG step stops at its ends', () {
+    RideView view() => c.read(rideViewProvider);
+    cmd.cycleView(-1);
+    expect(view(), RideView.world);
+    cmd.cycleView(1);
+    expect(view(), RideView.dashboard);
+
+    expect(cmd.stepErg(-1), 5);
+    expect(cmd.stepErg(1), 10);
+    expect(cmd.stepErg(1), 25);
+    expect(cmd.stepErg(1), 25);
+  });
+
+  test('Just ride switches only in the World view', () {
+    expect(cmd.toggleJustRide(), isFalse);
+    c.read(rideViewProvider.notifier).set(RideView.world);
+    final before = c.read(worldJustRideProvider);
+    expect(cmd.toggleJustRide(), isTrue);
+    expect(c.read(worldJustRideProvider), !before);
   });
 
   group('ERG or Road', () {

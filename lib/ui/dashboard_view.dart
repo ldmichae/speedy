@@ -17,6 +17,8 @@ import 'recorder_controller.dart';
 import 'recording_panel.dart';
 import 'trainer_controller.dart';
 import 'ride_commands.dart';
+import 'controller_buttons.dart';
+import '../devices/zwift/zwift_controller.dart' show ZwiftButton;
 import 'connect_view.dart' show disconnectTrainer;
 import 'world_view.dart';
 
@@ -30,9 +32,10 @@ class DashboardView extends ConsumerStatefulWidget {
 class _DashboardViewState extends ConsumerState<DashboardView> {
   bool _editing = false;
 
-  /// Holds focus for the keyboard shortcuts, and gets it back after every
-  /// click, so Space never re-presses whichever button was clicked last.
-  final _focus = FocusNode(debugLabel: 'dashboard shortcuts');
+  /// Holds focus for the keyboard shortcuts and controller buttons, and gets
+  /// it back after every click, so Space never re-presses whichever button
+  /// was clicked last.
+  FocusNode get _focus => ref.read(rideFocusProvider);
 
   @override
   void initState() {
@@ -43,7 +46,6 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
 
   @override
   void dispose() {
-    _focus.dispose();
     WakelockPlus.disable().catchError((_) {});
     super.dispose();
   }
@@ -122,6 +124,21 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     final error = ref.watch(trainerControllerProvider.select((s) => s.error));
     final theme = Theme.of(context);
     final view = ref.watch(rideViewProvider);
+    // Not recording, the controller is a D-pad starting on Record or Resume,
+    // so it can reach Stop; recording, it drives the ride. Not while a dialog
+    // (Stop's own) or another page is in front.
+    ref.listen(recorderProvider.select((r) => r.status), (_, s) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            !ref.read(rideCommandsProvider).onRidePage ||
+            !(ModalRoute.of(context)?.isCurrent ?? true)) {
+          return;
+        }
+        s == RecStatus.recording
+            ? _focus.requestFocus()
+            : ref.read(recordButtonFocusProvider).requestFocus();
+      });
+    });
     final active = ref.watch(
         recorderProvider.select((r) => r.status != RecStatus.idle));
 
@@ -222,24 +239,73 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
       // Keyboard: Space records, pauses or resumes; the arrow keys move the
       // ERG target by 5 W (25 W with Shift), or shift gears on a simulated
       // route. Off while arranging tiles.
-      return CallbackShortcuts(
-        bindings: _editing
-            ? const {}
-            : rideShortcuts(ref.read(rideCommandsProvider),
-                () => ModalRoute.of(context)?.isCurrent ?? true),
-        child: Focus(
-          focusNode: _focus,
-          autofocus: true,
-          child: Listener(
-            behavior: HitTestBehavior.translucent,
-            onPointerUp: (_) => WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _focus.requestFocus();
-            }),
-            child: content,
+      final commands = ref.read(rideCommandsProvider);
+      bool onTop() => ModalRoute.of(context)?.isCurrent ?? true;
+      return Actions(
+        actions: {
+          // Not B: that goes to the menu (see pressControllerButton).
+          // Not recording, they are a D-pad once focus is on a button: while
+          // it is still on the ride screen as a whole, a press puts it on
+          // Record or Resume (A presses it).
+          ControllerButtonIntent: ControllerButtonAction(
+              (b) =>
+                  b != ZwiftButton.b &&
+                  (ref.read(recorderProvider).status == RecStatus.recording ||
+                      _focus.hasPrimaryFocus) &&
+                  !_editing &&
+                  onTop() &&
+                  commands.onRidePage,
+              _controllerButton),
+        },
+        child: CallbackShortcuts(
+          bindings: _editing ? const {} : rideShortcuts(commands, onTop),
+          child: Focus(
+            focusNode: _focus,
+            autofocus: true,
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerUp: (_) =>
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _focus.requestFocus();
+              }),
+              child: content,
+            ),
           ),
         ),
       );
     });
+  }
+
+  /// Arrows: views left and right, ERG step up and down. A records or
+  /// pauses, Z switches ERG and the road, Y Just ride.
+  void _controllerButton(ZwiftButton b) {
+    final c = ref.read(rideCommandsProvider);
+    if (ref.read(recorderProvider).status != RecStatus.recording) {
+      return b == ZwiftButton.a
+          ? c.toggleRecording()
+          : ref.read(recordButtonFocusProvider).requestFocus();
+    }
+    void say(String m) => ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+          SnackBar(content: Text(m), duration: const Duration(seconds: 2)));
+    switch (b) {
+      case ZwiftButton.left || ZwiftButton.right:
+        setState(() => _editing = false); // as the view switch does
+        c.cycleView(b == ZwiftButton.right ? 1 : -1);
+      case ZwiftButton.up || ZwiftButton.down:
+        say('ERG step ${c.stepErg(b == ZwiftButton.up ? 1 : -1)} W');
+      case ZwiftButton.a:
+        c.toggleRecording();
+      case ZwiftButton.z:
+        if (!c.toggleRoad()) {
+          say("Can't switch now: a plan or race sets the trainer, or the "
+              'route has no heights.');
+        }
+      case ZwiftButton.y:
+        if (!c.toggleJustRide()) say('Just ride is part of the World view.');
+      case ZwiftButton.b:
+    }
   }
 }
 

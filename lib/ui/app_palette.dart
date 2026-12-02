@@ -23,10 +23,37 @@ enum AppPalette {
   ThemeData get theme => _theme(Brightness.dark);
   ThemeData get lightTheme => _theme(Brightness.light);
 
-  ThemeData _theme(Brightness b) => ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: b),
-      );
+  ThemeData _theme(Brightness b) {
+    final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: b);
+    // Material's own hover and focus tint on a button is too faint to find
+    // from the bike with a controller: a clear tint (lighter in dark mode,
+    // darker in light), and a ring when focused. Other states keep
+    // Material's own look (null falls through to it).
+    final style = ButtonStyle(
+      overlayColor: WidgetStateProperty.resolveWith((s) =>
+          s.contains(WidgetState.pressed) || s.contains(WidgetState.focused)
+              ? scheme.onSurface.withValues(alpha: 0.24)
+              : s.contains(WidgetState.hovered)
+                  ? scheme.onSurface.withValues(alpha: 0.16)
+                  : null),
+      side: WidgetStateProperty.resolveWith((s) =>
+          s.contains(WidgetState.focused)
+              ? BorderSide(
+                  color: scheme.onSurface,
+                  width: 3,
+                  strokeAlign: BorderSide.strokeAlignOutside)
+              : null),
+    );
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      filledButtonTheme: FilledButtonThemeData(style: style),
+      outlinedButtonTheme: OutlinedButtonThemeData(style: style),
+      textButtonTheme: TextButtonThemeData(style: style),
+      elevatedButtonTheme: ElevatedButtonThemeData(style: style),
+      iconButtonTheme: IconButtonThemeData(style: style),
+    );
+  }
 }
 
 /// Dark by default (the look so far); System or Light for a bright room.

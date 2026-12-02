@@ -13,6 +13,11 @@ import 'package:indoor_cycling/ui/plan_screen.dart';
 import 'package:indoor_cycling/ui/recorder_controller.dart';
 import 'package:indoor_cycling/ui/ride_history_provider.dart';
 import 'package:indoor_cycling/ui/trainer_controller.dart';
+import 'package:indoor_cycling/ui/controller_buttons.dart';
+import 'package:indoor_cycling/ui/ride_commands.dart';
+import 'package:indoor_cycling/ui/ride_view_controller.dart';
+import 'package:indoor_cycling/core/ride_recording.dart';
+import 'package:indoor_cycling/devices/zwift/zwift_controller.dart';
 import 'package:indoor_cycling/devices/trainer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -149,5 +154,137 @@ await t.sendKeyEvent(LogicalKeyboardKey.space); // not while on History    expec
     expect(find.text('Disconnect'), findsOneWidget);
     expect(find.text('Find heart rate monitor'), findsOneWidget);
     expect(find.text('Find Zwift shifters'), findsOneWidget);
+  });
+
+  group('Zwift controller buttons', () {
+    Future<void> press(WidgetTester t, ZwiftButton b) async {
+      await pressControllerButton(b);
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('recording, they switch views, set the step and pause',
+        (t) async {
+      await open(t, const Size(1400, 900), connected: true);
+      RideView view() => container.read(rideViewProvider);
+      await press(t, ZwiftButton.a); // on the ride screen itself: records
+      expect(container.read(recorderProvider).status, RecStatus.recording);
+
+      expect(view(), RideView.dashboard);
+      // (The World view needs a GPU, so wrapping is in ride_commands_test.)
+      await press(t, ZwiftButton.right);
+      expect(view(), RideView.map);
+      await press(t, ZwiftButton.left);
+      expect(view(), RideView.dashboard);
+
+      await press(t, ZwiftButton.up);
+      await press(t, ZwiftButton.up);
+      await press(t, ZwiftButton.up); // stops at the top
+      expect(container.read(ergStepProvider), 25);
+      expect(find.text('ERG step 25 W'), findsOneWidget);
+      await press(t, ZwiftButton.down);
+      expect(container.read(ergStepProvider), 10);
+
+      await press(t, ZwiftButton.z);
+      expect(container.read(rideSessionProvider).road, isTrue);
+      await press(t, ZwiftButton.z);
+      expect(container.read(rideSessionProvider).road, isFalse);
+
+      await press(t, ZwiftButton.a);
+      expect(container.read(recorderProvider).status, RecStatus.paused);
+      container.read(recorderProvider.notifier).discard();
+    });
+
+    testWidgets('B goes to the menu, where they work like a D-pad', (t) async {
+      await open(t, const Size(1400, 900), connected: true);
+      await press(t, ZwiftButton.b);
+      await press(t, ZwiftButton.down); // Ride -> Devices
+      await press(t, ZwiftButton.a);
+      expect(container.read(pageProvider), AppPage.devices);
+
+      await press(t, ZwiftButton.up);
+      await press(t, ZwiftButton.a);
+      expect(container.read(pageProvider), AppPage.ride);
+      // Back on the ride screen, not recording: the first press finds Record.
+      await press(t, ZwiftButton.right);
+      expect(container.read(recordButtonFocusProvider).hasPrimaryFocus, isTrue);
+      expect(container.read(rideViewProvider), RideView.dashboard);
+      await press(t, ZwiftButton.a);
+      expect(container.read(recorderProvider).status, RecStatus.recording);
+      // Recording, the buttons drive the ride.
+      await press(t, ZwiftButton.right);
+      expect(container.read(rideViewProvider), RideView.map);
+      container.read(recorderProvider.notifier).discard();
+    });
+
+    testWidgets('paused, they are a D-pad from Resume, so they reach Stop',
+        (t) async {
+      await open(t, const Size(1400, 900), connected: true);
+      RecStatus status() => container.read(recorderProvider).status;
+      await press(t, ZwiftButton.a);
+      await t.pump(const Duration(seconds: 2)); // something to save
+      await press(t, ZwiftButton.a);
+      expect(status(), RecStatus.paused);
+
+      await press(t, ZwiftButton.right); // to Stop, not the next view
+      expect(container.read(rideViewProvider), RideView.dashboard);
+      await press(t, ZwiftButton.a);
+      expect(find.text('End ride?'), findsOneWidget);
+      await press(t, ZwiftButton.b); // keep riding
+      expect(find.text('End ride?'), findsNothing);
+
+      // Back on Stop; left to Resume, where A rides on and the buttons drive
+      // the ride again.
+      expect(status(), RecStatus.paused);
+      await press(t, ZwiftButton.left);
+      await press(t, ZwiftButton.a);
+      expect(status(), RecStatus.recording);
+      await press(t, ZwiftButton.right);
+      expect(container.read(rideViewProvider), RideView.map);
+      container.read(recorderProvider.notifier).discard();
+    });
+
+    testWidgets('paused with focus on the ride screen, a press finds Resume',
+        (t) async {
+      await open(t, const Size(1400, 900), connected: true);
+      container.read(recorderProvider.notifier).start();
+      await t.pump(const Duration(seconds: 2));
+      container.read(recorderProvider.notifier).pause();
+      await t.pumpAndSettle();
+      container.read(rideFocusProvider).requestFocus(); // as after the menu
+      await t.pump();
+
+      await press(t, ZwiftButton.right); // onto Resume
+      expect(container.read(recordButtonFocusProvider).hasPrimaryFocus, isTrue);
+      await press(t, ZwiftButton.right); // then Stop
+      await press(t, ZwiftButton.a);
+      expect(find.text('End ride?'), findsOneWidget);
+      await press(t, ZwiftButton.b);
+      expect(container.read(rideViewProvider), RideView.dashboard);
+      container.read(recorderProvider.notifier).discard();
+    });
+
+    testWidgets('B cancels a dialog over the ride', (t) async {
+      await open(t, const Size(1400, 900), connected: true);
+      showDialog<void>(
+          context: t.element(find.byType(DashboardView)),
+          builder: (_) => const AlertDialog(content: Text('Hello')));
+      await t.pumpAndSettle();
+      await press(t, ZwiftButton.right); // not the ride's: views stay put
+      expect(container.read(rideViewProvider), RideView.dashboard);
+      await press(t, ZwiftButton.b);
+      expect(find.text('Hello'), findsNothing);
+      expect(container.read(pageProvider), AppPage.ride);
+    });
+
+    testWidgets('the arrows cross the whole view switch', (t) async {
+      await open(t, const Size(1400, 900), connected: true);
+      Focus.of(t.element(find.text('Dashboard'))).requestFocus();
+      await t.pump();
+      for (final next in ['Map', 'Chart', 'World']) {
+        await press(t, ZwiftButton.right);
+        expect(FocusManager.instance.primaryFocus,
+            Focus.of(t.element(find.text(next))), reason: next);
+      }
+    });
   });
 }
