@@ -81,6 +81,15 @@ void main() {
         ..update(0, 2);
       expect(f.advance(1 / 60, 2), closeTo(0, 1e-9));
     });
+
+    test('first drawn after a wait, starts where the rider is now', () {
+      // Readings came in while the world was loading, nothing drawn.
+      final f = MeterFollower();
+      for (var s = 0; s <= 8; s++) {
+        f.update(s * 10.0, s.toDouble());
+      }
+      expect(f.advance(1 / 60, 8 + 1 / 60), closeTo(80, 0.5));
+    });
   });
 
   test('a long course keeps a bounded number of points', () {
