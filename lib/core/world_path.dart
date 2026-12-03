@@ -262,7 +262,9 @@ List<({double x, double y, double z, double size, double r})> treesAround(
 
 /// Turns the distance ridden, which arrives a few times a second, into a
 /// smooth position for every frame: runs at the latest speed and eases out
-/// any error instead of jumping.
+/// any error instead of jumping. Except on the first frame drawn, or after
+/// more than a second without one: then it puts the rider straight where
+/// they are, rather than rushing them up from where they were.
 class MeterFollower {
   double _shown = 0, _target = 0, _speed = 0;
   double? _at; // seconds, when [_target] arrived
