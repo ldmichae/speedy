@@ -302,13 +302,23 @@ await t.sendKeyEvent(LogicalKeyboardKey.space); // not while on History    expec
 
     testWidgets('the arrows cross the whole view switch', (t) async {
       await open(t, const Size(1400, 900), connected: true);
-      Focus.of(t.element(find.text('Dashboard'))).requestFocus();
+      // In the view switch, not the dock.
+      Finder segment(IconData icon) => find.descendant(
+          of: find.byType(SegmentedButton<RideView>), matching: find.byIcon(icon));
+      Focus.of(t.element(segment(Icons.dashboard_outlined))).requestFocus();
       await t.pump();
-      for (final next in ['Chart', 'Map', 'World']) {
+      for (final (next, icon) in [
+        ('Chart', Icons.show_chart),
+        ('Map', Icons.map_outlined),
+        ('World', Icons.landscape_outlined),
+      ]) {
         await press(t, ZwiftButton.right);
         expect(FocusManager.instance.primaryFocus,
-            Focus.of(t.element(find.text(next))), reason: next);
+            Focus.of(t.element(segment(icon))), reason: next);
       }
+      // Then on along the same row, to Record.
+      await press(t, ZwiftButton.right);
+      expect(container.read(recordButtonFocusProvider).hasPrimaryFocus, isTrue);
     });
   });
 }

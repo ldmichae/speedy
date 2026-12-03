@@ -29,6 +29,9 @@ class DashboardView extends ConsumerStatefulWidget {
   ConsumerState<DashboardView> createState() => _DashboardViewState();
 }
 
+/// Narrower than this, the view switch sits above the record bar.
+const _oneRowMinWidth = 640.0;
+
 class _DashboardViewState extends ConsumerState<DashboardView> {
   bool _editing = false;
 
@@ -62,17 +65,23 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
   }
 
 
-  /// Dashboard, Map or Chart, always visible: it is the main mode switch.
-  Widget _viewSwitch(RideView view) => SegmentedButton<RideView>(
+  /// The ride views, always visible: it is the main mode switch. Icons only,
+  /// named by tooltip, to stay narrow (segments are all as wide as the
+  /// widest, so even one label would widen every one). [height] matches the
+  /// record bar when they share a row.
+  Widget _viewSwitch(RideView view, {double? height}) =>
+      SegmentedButton<RideView>(
         showSelectedIcon: false,
-        style: isTouchUi(context)
-            ? null
-            : const ButtonStyle(visualDensity: VisualDensity.compact),
+        style: ButtonStyle(
+          visualDensity: isTouchUi(context) ? null : VisualDensity.compact,
+          minimumSize:
+              height == null ? null : WidgetStatePropertyAll(Size(0, height)),
+        ),
         segments: [
           for (final v in RideView.values)
             ButtonSegment(
                 value: v,
-                label: Text(v.label),
+                tooltip: v.label,
                 icon: Icon(switch (v) {
                   RideView.dashboard => Icons.dashboard_outlined,
                   RideView.map => Icons.map_outlined,
@@ -223,17 +232,28 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
             ),
           );
 
-    final header = [
-      if (errorBanner != null) errorBanner,
-      _viewSwitch(view),
-      const SizedBox(height: 12),
-      const PlanBar(),
-      WorkoutBar(trailing: _viewMenu(deviceName, view)),
-      const SizedBox(height: 12),
-    ];
-
     return LayoutBuilder(builder: (context, box) {
       final compact = !isWideLayout(box.maxWidth);
+      final bar = WorkoutBar(trailing: _viewMenu(deviceName, view));
+      // With room, the views and the record bar share one row, saving a
+      // row's height; narrow windows keep them stacked.
+      final header = [
+        if (errorBanner != null) errorBanner,
+        if (box.maxWidth >= _oneRowMinWidth) ...[
+          const PlanBar(),
+          Row(children: [
+            _viewSwitch(view, height: isTouchUi(context) ? 64 : 48),
+            const SizedBox(width: 12),
+            Expanded(child: bar),
+          ]),
+        ] else ...[
+          _viewSwitch(view),
+          const SizedBox(height: 12),
+          const PlanBar(),
+          bar,
+        ],
+        const SizedBox(height: 12),
+      ];
 
       final Widget content;
       if (view == RideView.dashboard) {
