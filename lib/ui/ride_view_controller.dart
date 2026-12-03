@@ -7,8 +7,8 @@ import '../core/prefs.dart';
 /// 3D world (the course as a road) with the metrics grid below.
 enum RideView {
   dashboard('Dashboard'),
-  map('Map'),
   chart('Chart'),
+  map('Map'),
   world('World');
 
   const RideView(this.label);

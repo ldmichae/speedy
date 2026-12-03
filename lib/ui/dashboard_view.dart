@@ -29,39 +29,59 @@ class DashboardView extends ConsumerStatefulWidget {
   ConsumerState<DashboardView> createState() => _DashboardViewState();
 }
 
+/// Narrower than this, the view switch sits above the record bar.
+const _oneRowMinWidth = 640.0;
+
 class _DashboardViewState extends ConsumerState<DashboardView> {
   bool _editing = false;
 
   /// Holds focus for the keyboard shortcuts and controller buttons, and gets
   /// it back after every click, so Space never re-presses whichever button
   /// was clicked last.
-  FocusNode get _focus => ref.read(rideFocusProvider);
+  late final FocusNode _focus = ref.read(rideFocusProvider);
+
+  /// The ride screen itself has focus (not a button, the menu or a dialog).
+  bool _rideFocused = false;
+
+  void _onFocus() {
+    if (_focus.hasPrimaryFocus != _rideFocused) {
+      setState(() => _rideFocused = _focus.hasPrimaryFocus);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _focus.addListener(_onFocus);
     // Keep the screen (and browser tab) awake during a ride.
     WakelockPlus.enable().catchError((_) {});
   }
 
   @override
   void dispose() {
+    _focus.removeListener(_onFocus);
     WakelockPlus.disable().catchError((_) {});
     super.dispose();
   }
 
 
-  /// Dashboard, Map or Chart, always visible: it is the main mode switch.
-  Widget _viewSwitch(RideView view) => SegmentedButton<RideView>(
+  /// The ride views, always visible: it is the main mode switch. Icons only,
+  /// named by tooltip, to stay narrow (segments are all as wide as the
+  /// widest, so even one label would widen every one). [height] matches the
+  /// record bar when they share a row.
+  Widget _viewSwitch(RideView view, {double? height}) =>
+      SegmentedButton<RideView>(
         showSelectedIcon: false,
-        style: isTouchUi(context)
-            ? null
-            : const ButtonStyle(visualDensity: VisualDensity.compact),
+        style: ButtonStyle(
+          visualDensity: isTouchUi(context) ? null : VisualDensity.compact,
+          minimumSize:
+              height == null ? null : WidgetStatePropertyAll(Size(0, height)),
+        ),
         segments: [
           for (final v in RideView.values)
             ButtonSegment(
                 value: v,
-                label: Text(v.label),
+                tooltip: v.label,
                 icon: Icon(switch (v) {
                   RideView.dashboard => Icons.dashboard_outlined,
                   RideView.map => Icons.map_outlined,
@@ -139,22 +159,60 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
             : ref.read(recordButtonFocusProvider).requestFocus();
       });
     });
-    final active = ref.watch(
-        recorderProvider.select((r) => r.status != RecStatus.idle));
+    final status = ref.watch(recorderProvider.select((r) => r.status));
+    final active = status != RecStatus.idle;
+    // The controller's face buttons drive the ride (see _controllerButton),
+    // rather than moving focus: worth seeing from the bike.
+    final driving = ref.watch(controllerInUseProvider) &&
+        status == RecStatus.recording &&
+        _rideFocused &&
+        !_editing;
 
     // Controls and tiles read as one workout: outlined together while a
-    // ride is being recorded.
-    Widget outlined(Widget child) => Container(
-          padding: EdgeInsets.all(active ? 12 : 0),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: active ? theme.colorScheme.primary : Colors.transparent,
-              width: 1.5,
+    // ride is being recorded; thicker, recoloured and labelled while the
+    // controller drives it.
+    Widget outlined(Widget child) {
+      final ring = driving
+          ? theme.colorScheme.tertiary
+          : active
+              ? theme.colorScheme.primary
+              : Colors.transparent;
+      final box = Container(
+        padding: EdgeInsets.all(active ? 12 : 0),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: ring, width: driving ? 3 : 1.5),
+        ),
+        child: child,
+      );
+      // Always this Stack, the label only coming and going: swapping the
+      // wrapper would rebuild the ride content (maps, the World scene).
+      return Stack(
+          clipBehavior: Clip.none, fit: StackFit.passthrough, children: [
+        box,
+        // On the ring's top edge, like a legend.
+        if (driving) Positioned(
+          top: -12,
+          right: 24,
+          child: DecoratedBox(
+            key: const Key('rideControls'),
+            decoration: BoxDecoration(
+                color: ring, borderRadius: BorderRadius.circular(999)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.sports_esports,
+                    size: 16, color: theme.colorScheme.onTertiary),
+                const SizedBox(width: 6),
+                Text('Ride controls',
+                    style: theme.textTheme.labelMedium
+                        ?.copyWith(color: theme.colorScheme.onTertiary)),
+              ]),
             ),
           ),
-          child: child,
-        );
+        ),
+      ]);
+    }
     // At the top, where a mid-ride fault is seen, not below the tiles.
     final errorBanner = error == null
         ? null
@@ -175,17 +233,28 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
             ),
           );
 
-    final header = [
-      if (errorBanner != null) errorBanner,
-      _viewSwitch(view),
-      const SizedBox(height: 12),
-      const PlanBar(),
-      WorkoutBar(trailing: _viewMenu(deviceName, view)),
-      const SizedBox(height: 12),
-    ];
-
     return LayoutBuilder(builder: (context, box) {
       final compact = !isWideLayout(box.maxWidth);
+      final bar = WorkoutBar(trailing: _viewMenu(deviceName, view));
+      // With room, the views and the record bar share one row, saving a
+      // row's height; narrow windows keep them stacked.
+      final header = [
+        if (errorBanner != null) errorBanner,
+        if (box.maxWidth >= _oneRowMinWidth) ...[
+          const PlanBar(),
+          Row(children: [
+            _viewSwitch(view, height: isTouchUi(context) ? 64 : 48),
+            const SizedBox(width: 12),
+            Expanded(child: bar),
+          ]),
+        ] else ...[
+          _viewSwitch(view),
+          const SizedBox(height: 12),
+          const PlanBar(),
+          bar,
+        ],
+        const SizedBox(height: 12),
+      ];
 
       final Widget content;
       if (view == RideView.dashboard) {
@@ -244,14 +313,14 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
       return Actions(
         actions: {
           // Not B: that goes to the menu (see pressControllerButton).
-          // Not recording, they are a D-pad once focus is on a button: while
-          // it is still on the ride screen as a whole, a press puts it on
-          // Record or Resume (A presses it).
+          // Only while the ride screen as a whole has focus (as the ring
+          // shows): recording, they drive the ride; not recording, a press
+          // puts focus on Record or Resume (A presses it). On a button they
+          // are a D-pad.
           ControllerButtonIntent: ControllerButtonAction(
               (b) =>
                   b != ZwiftButton.b &&
-                  (ref.read(recorderProvider).status == RecStatus.recording ||
-                      _focus.hasPrimaryFocus) &&
+                  _focus.hasPrimaryFocus &&
                   !_editing &&
                   onTop() &&
                   commands.onRidePage,

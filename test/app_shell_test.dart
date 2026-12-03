@@ -11,6 +11,7 @@ import 'package:indoor_cycling/ui/navigation.dart';
 import 'package:indoor_cycling/ui/plan_controller.dart';
 import 'package:indoor_cycling/ui/plan_screen.dart';
 import 'package:indoor_cycling/ui/recorder_controller.dart';
+import 'package:indoor_cycling/ui/recording_panel.dart' show WorkoutBar;
 import 'package:indoor_cycling/ui/ride_history_provider.dart';
 import 'package:indoor_cycling/ui/trainer_controller.dart';
 import 'package:indoor_cycling/ui/controller_buttons.dart';
@@ -172,7 +173,7 @@ await t.sendKeyEvent(LogicalKeyboardKey.space); // not while on History    expec
       expect(view(), RideView.dashboard);
       // (The World view needs a GPU, so wrapping is in ride_commands_test.)
       await press(t, ZwiftButton.right);
-      expect(view(), RideView.map);
+      expect(view(), RideView.chart);
       await press(t, ZwiftButton.left);
       expect(view(), RideView.dashboard);
 
@@ -212,7 +213,46 @@ await t.sendKeyEvent(LogicalKeyboardKey.space); // not while on History    expec
       expect(container.read(recorderProvider).status, RecStatus.recording);
       // Recording, the buttons drive the ride.
       await press(t, ZwiftButton.right);
-      expect(container.read(rideViewProvider), RideView.map);
+      expect(container.read(rideViewProvider), RideView.chart);
+      container.read(recorderProvider.notifier).discard();
+    });
+
+    testWidgets('the ring says when they drive the ride', (t) async {
+      await open(t, const Size(1400, 900), connected: true);
+      final label = find.byKey(const Key('rideControls'));
+      container.read(recorderProvider.notifier).start();
+      await t.pumpAndSettle();
+      expect(label, findsNothing); // no controller used yet
+
+      // The ride content is kept, not rebuilt, as the label comes and goes.
+      final content = t.element(find.byType(WorkoutBar));
+      container.read(controllerInUseProvider.notifier).state = true;
+      await t.pump();
+      expect(label, findsOneWidget);
+      expect(t.element(find.byType(WorkoutBar)), same(content));
+
+      await press(t, ZwiftButton.b); // to the menu: a D-pad there
+      expect(label, findsNothing);
+      expect(t.element(find.byType(WorkoutBar)), same(content));
+      container.read(rideFocusProvider).requestFocus();
+      await t.pumpAndSettle();
+      expect(label, findsOneWidget);
+
+      // Recording with a ride button focused (Tab, say): no ring, and the
+      // arrows move focus rather than switch views.
+      container.read(recordButtonFocusProvider).requestFocus(); // Pause
+      await t.pumpAndSettle();
+      expect(label, findsNothing);
+      await press(t, ZwiftButton.right);
+      expect(container.read(rideViewProvider), RideView.dashboard);
+      expect(container.read(recordButtonFocusProvider).hasPrimaryFocus, isFalse);
+      container.read(rideFocusProvider).requestFocus();
+      await t.pumpAndSettle();
+
+      await t.pump(const Duration(seconds: 2)); // something to save
+      await press(t, ZwiftButton.a); // paused: a D-pad from Resume
+      expect(container.read(recorderProvider).status, RecStatus.paused);
+      expect(label, findsNothing);
       container.read(recorderProvider.notifier).discard();
     });
 
@@ -239,7 +279,7 @@ await t.sendKeyEvent(LogicalKeyboardKey.space); // not while on History    expec
       await press(t, ZwiftButton.a);
       expect(status(), RecStatus.recording);
       await press(t, ZwiftButton.right);
-      expect(container.read(rideViewProvider), RideView.map);
+      expect(container.read(rideViewProvider), RideView.chart);
       container.read(recorderProvider.notifier).discard();
     });
 
@@ -278,13 +318,23 @@ await t.sendKeyEvent(LogicalKeyboardKey.space); // not while on History    expec
 
     testWidgets('the arrows cross the whole view switch', (t) async {
       await open(t, const Size(1400, 900), connected: true);
-      Focus.of(t.element(find.text('Dashboard'))).requestFocus();
+      // In the view switch, not the dock.
+      Finder segment(IconData icon) => find.descendant(
+          of: find.byType(SegmentedButton<RideView>), matching: find.byIcon(icon));
+      Focus.of(t.element(segment(Icons.dashboard_outlined))).requestFocus();
       await t.pump();
-      for (final next in ['Map', 'Chart', 'World']) {
+      for (final (next, icon) in [
+        ('Chart', Icons.show_chart),
+        ('Map', Icons.map_outlined),
+        ('World', Icons.landscape_outlined),
+      ]) {
         await press(t, ZwiftButton.right);
         expect(FocusManager.instance.primaryFocus,
-            Focus.of(t.element(find.text(next))), reason: next);
+            Focus.of(t.element(segment(icon))), reason: next);
       }
+      // Then on along the same row, to Record.
+      await press(t, ZwiftButton.right);
+      expect(container.read(recordButtonFocusProvider).hasPrimaryFocus, isTrue);
     });
   });
 }

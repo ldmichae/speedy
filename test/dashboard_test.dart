@@ -61,6 +61,11 @@ Future<ProviderContainer> openDashboard(WidgetTester tester,
 
 Finder tile(TileKind k) => find.byKey(ValueKey('tile-${k.name}'));
 Rect rect(WidgetTester t, TileKind k) => t.getRect(tile(k));
+
+/// The record bar with the view switch beside it: the width of the content.
+Rect barRow(WidgetTester t) => t
+    .getRect(find.byType(SegmentedButton<RideView>))
+    .expandToInclude(t.getRect(find.byType(WorkoutBar)));
 DashboardLayout layoutOf(ProviderContainer c) => c.read(dashboardLayoutProvider);
 List<TileKind> leftOf(ProviderContainer c) => [for (final t in layoutOf(c).left) t.kind];
 List<TileKind> rightOf(ProviderContainer c) => [for (final t in layoutOf(c).right) t.kind];
@@ -523,6 +528,24 @@ void main() {
   });
 
   group('stacked layout (narrow window)', () {
+    for (final (size, oneRow) in [
+      (stacked, true),
+      (const Size(680, 1400), true), // just room, Pause and Stop showing
+      (const Size(500, 1400), false),
+    ]) {
+      testWidgets('at $size the view switch is beside the bar: $oneRow',
+          (tester) async {
+        final c = await openDashboard(tester, size: size);
+        await record(tester);
+        final views = tester.getRect(find.byType(SegmentedButton<RideView>));
+        final bar = tester.getRect(find.byType(WorkoutBar));
+        expect(views.overlaps(Rect.fromLTRB(0, bar.top, size.width, bar.bottom)),
+            oneRow);
+        expect(tester.takeException(), isNull);
+        await stopRecording(tester, c);
+      });
+    }
+
     testWidgets('reads top to bottom: bar, power, ERG, small tiles, chart, totals',
         (tester) async {
       final c = await openDashboard(tester);
@@ -549,7 +572,7 @@ void main() {
       final c = await openDashboard(tester);
       await record(tester);
 
-      final bar = tester.getRect(find.byType(WorkoutBar));
+      final bar = barRow(tester);
       for (final k in [TileKind.powerAvg, TileKind.chart]) {
         final r = rect(tester, k);
         expect(r.left, closeTo(bar.left, 0.5), reason: k.name);
@@ -576,7 +599,7 @@ void main() {
       final c = await openDashboard(tester, size: desktop);
       await record(tester);
 
-      final bar = tester.getRect(find.byType(WorkoutBar));
+      final bar = barRow(tester);
       final power = rect(tester, TileKind.powerAvg);
       final erg = rect(tester, TileKind.ergTarget);
       final chart = rect(tester, TileKind.chart);
@@ -636,7 +659,7 @@ void main() {
           size: desktop, prefs: {'dashboardLayout': layout.toJson()});
       await tester.pumpAndSettle();
 
-      final bar = tester.getRect(find.byType(WorkoutBar));
+      final bar = barRow(tester);
       final power = rect(tester, TileKind.powerAvg);
       expect(power.width, lessThan(bar.width / 2)); // not stretched to fill
       expect(layoutOf(c).right, hasLength(1));
@@ -1005,8 +1028,7 @@ void main() {
       testWidgets('$name view at $size fits without scrolling, no editable grid',
           (tester) async {
         await openDashboard(tester, size: size);
-        await tester.tap(find.descendant(
-            of: find.byType(SegmentedButton<RideView>), matching: find.text(name)));
+        await tester.tap(find.byTooltip(name));
         await tester.pumpAndSettle();
 
         expect(find.byType(MetricStrip), findsOneWidget);
