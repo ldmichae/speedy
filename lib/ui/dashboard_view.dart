@@ -185,12 +185,13 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
         ),
         child: child,
       );
-      if (!driving) return box;
-      // On the ring's top edge, like a legend.
+      // Always this Stack, the label only coming and going: swapping the
+      // wrapper would rebuild the ride content (maps, the World scene).
       return Stack(
           clipBehavior: Clip.none, fit: StackFit.passthrough, children: [
         box,
-        Positioned(
+        // On the ring's top edge, like a legend.
+        if (driving) Positioned(
           top: -12,
           right: 24,
           child: DecoratedBox(
@@ -312,14 +313,14 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
       return Actions(
         actions: {
           // Not B: that goes to the menu (see pressControllerButton).
-          // Not recording, they are a D-pad once focus is on a button: while
-          // it is still on the ride screen as a whole, a press puts it on
-          // Record or Resume (A presses it).
+          // Only while the ride screen as a whole has focus (as the ring
+          // shows): recording, they drive the ride; not recording, a press
+          // puts focus on Record or Resume (A presses it). On a button they
+          // are a D-pad.
           ControllerButtonIntent: ControllerButtonAction(
               (b) =>
                   b != ZwiftButton.b &&
-                  (ref.read(recorderProvider).status == RecStatus.recording ||
-                      _focus.hasPrimaryFocus) &&
+                  _focus.hasPrimaryFocus &&
                   !_editing &&
                   onTop() &&
                   commands.onRidePage,

@@ -11,6 +11,7 @@ import 'package:indoor_cycling/ui/navigation.dart';
 import 'package:indoor_cycling/ui/plan_controller.dart';
 import 'package:indoor_cycling/ui/plan_screen.dart';
 import 'package:indoor_cycling/ui/recorder_controller.dart';
+import 'package:indoor_cycling/ui/recording_panel.dart' show WorkoutBar;
 import 'package:indoor_cycling/ui/ride_history_provider.dart';
 import 'package:indoor_cycling/ui/trainer_controller.dart';
 import 'package:indoor_cycling/ui/controller_buttons.dart';
@@ -223,15 +224,30 @@ await t.sendKeyEvent(LogicalKeyboardKey.space); // not while on History    expec
       await t.pumpAndSettle();
       expect(label, findsNothing); // no controller used yet
 
+      // The ride content is kept, not rebuilt, as the label comes and goes.
+      final content = t.element(find.byType(WorkoutBar));
       container.read(controllerInUseProvider.notifier).state = true;
       await t.pump();
       expect(label, findsOneWidget);
+      expect(t.element(find.byType(WorkoutBar)), same(content));
 
       await press(t, ZwiftButton.b); // to the menu: a D-pad there
       expect(label, findsNothing);
+      expect(t.element(find.byType(WorkoutBar)), same(content));
       container.read(rideFocusProvider).requestFocus();
       await t.pumpAndSettle();
       expect(label, findsOneWidget);
+
+      // Recording with a ride button focused (Tab, say): no ring, and the
+      // arrows move focus rather than switch views.
+      container.read(recordButtonFocusProvider).requestFocus(); // Pause
+      await t.pumpAndSettle();
+      expect(label, findsNothing);
+      await press(t, ZwiftButton.right);
+      expect(container.read(rideViewProvider), RideView.dashboard);
+      expect(container.read(recordButtonFocusProvider).hasPrimaryFocus, isFalse);
+      container.read(rideFocusProvider).requestFocus();
+      await t.pumpAndSettle();
 
       await t.pump(const Duration(seconds: 2)); // something to save
       await press(t, ZwiftButton.a); // paused: a D-pad from Resume
