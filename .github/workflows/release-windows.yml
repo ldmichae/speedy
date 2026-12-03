@@ -9,7 +9,9 @@ permissions:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    # Not windows-latest: its VS 2026 build of universal_ble pairs a Zwift
+    # Click but never delivers its button notifications. VS 2022 does.
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
