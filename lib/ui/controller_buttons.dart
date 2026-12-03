@@ -37,6 +37,10 @@ class ControllerButtonAction extends Action<ControllerButtonIntent> {
 final controllerButtonProvider =
     Provider<void Function(ZwiftButton)>((ref) => pressControllerButton);
 
+/// A Zwift controller's face buttons have been used this session, so the
+/// ride screen shows when they drive the ride.
+final controllerInUseProvider = StateProvider<bool>((ref) => false);
+
 /// The ride screen first, while it has focus. Anywhere else the controller
 /// is a D-pad: the arrows move focus, A presses, B backs out of a dialog or
 /// screen and otherwise goes to the menu. Y and Z do nothing there.

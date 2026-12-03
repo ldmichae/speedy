@@ -35,17 +35,28 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
   /// Holds focus for the keyboard shortcuts and controller buttons, and gets
   /// it back after every click, so Space never re-presses whichever button
   /// was clicked last.
-  FocusNode get _focus => ref.read(rideFocusProvider);
+  late final FocusNode _focus = ref.read(rideFocusProvider);
+
+  /// The ride screen itself has focus (not a button, the menu or a dialog).
+  bool _rideFocused = false;
+
+  void _onFocus() {
+    if (_focus.hasPrimaryFocus != _rideFocused) {
+      setState(() => _rideFocused = _focus.hasPrimaryFocus);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _focus.addListener(_onFocus);
     // Keep the screen (and browser tab) awake during a ride.
     WakelockPlus.enable().catchError((_) {});
   }
 
   @override
   void dispose() {
+    _focus.removeListener(_onFocus);
     WakelockPlus.disable().catchError((_) {});
     super.dispose();
   }
@@ -139,22 +150,59 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
             : ref.read(recordButtonFocusProvider).requestFocus();
       });
     });
-    final active = ref.watch(
-        recorderProvider.select((r) => r.status != RecStatus.idle));
+    final status = ref.watch(recorderProvider.select((r) => r.status));
+    final active = status != RecStatus.idle;
+    // The controller's face buttons drive the ride (see _controllerButton),
+    // rather than moving focus: worth seeing from the bike.
+    final driving = ref.watch(controllerInUseProvider) &&
+        status == RecStatus.recording &&
+        _rideFocused &&
+        !_editing;
 
     // Controls and tiles read as one workout: outlined together while a
-    // ride is being recorded.
-    Widget outlined(Widget child) => Container(
-          padding: EdgeInsets.all(active ? 12 : 0),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: active ? theme.colorScheme.primary : Colors.transparent,
-              width: 1.5,
+    // ride is being recorded; thicker, recoloured and labelled while the
+    // controller drives it.
+    Widget outlined(Widget child) {
+      final ring = driving
+          ? theme.colorScheme.tertiary
+          : active
+              ? theme.colorScheme.primary
+              : Colors.transparent;
+      final box = Container(
+        padding: EdgeInsets.all(active ? 12 : 0),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: ring, width: driving ? 3 : 1.5),
+        ),
+        child: child,
+      );
+      if (!driving) return box;
+      // On the ring's top edge, like a legend.
+      return Stack(
+          clipBehavior: Clip.none, fit: StackFit.passthrough, children: [
+        box,
+        Positioned(
+          top: -12,
+          right: 24,
+          child: DecoratedBox(
+            key: const Key('rideControls'),
+            decoration: BoxDecoration(
+                color: ring, borderRadius: BorderRadius.circular(999)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.sports_esports,
+                    size: 16, color: theme.colorScheme.onTertiary),
+                const SizedBox(width: 6),
+                Text('Ride controls',
+                    style: theme.textTheme.labelMedium
+                        ?.copyWith(color: theme.colorScheme.onTertiary)),
+              ]),
             ),
           ),
-          child: child,
-        );
+        ),
+      ]);
+    }
     // At the top, where a mid-ride fault is seen, not below the tiles.
     final errorBanner = error == null
         ? null

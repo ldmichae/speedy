@@ -172,7 +172,7 @@ await t.sendKeyEvent(LogicalKeyboardKey.space); // not while on History    expec
       expect(view(), RideView.dashboard);
       // (The World view needs a GPU, so wrapping is in ride_commands_test.)
       await press(t, ZwiftButton.right);
-      expect(view(), RideView.map);
+      expect(view(), RideView.chart);
       await press(t, ZwiftButton.left);
       expect(view(), RideView.dashboard);
 
@@ -212,7 +212,31 @@ await t.sendKeyEvent(LogicalKeyboardKey.space); // not while on History    expec
       expect(container.read(recorderProvider).status, RecStatus.recording);
       // Recording, the buttons drive the ride.
       await press(t, ZwiftButton.right);
-      expect(container.read(rideViewProvider), RideView.map);
+      expect(container.read(rideViewProvider), RideView.chart);
+      container.read(recorderProvider.notifier).discard();
+    });
+
+    testWidgets('the ring says when they drive the ride', (t) async {
+      await open(t, const Size(1400, 900), connected: true);
+      final label = find.byKey(const Key('rideControls'));
+      container.read(recorderProvider.notifier).start();
+      await t.pumpAndSettle();
+      expect(label, findsNothing); // no controller used yet
+
+      container.read(controllerInUseProvider.notifier).state = true;
+      await t.pump();
+      expect(label, findsOneWidget);
+
+      await press(t, ZwiftButton.b); // to the menu: a D-pad there
+      expect(label, findsNothing);
+      container.read(rideFocusProvider).requestFocus();
+      await t.pumpAndSettle();
+      expect(label, findsOneWidget);
+
+      await t.pump(const Duration(seconds: 2)); // something to save
+      await press(t, ZwiftButton.a); // paused: a D-pad from Resume
+      expect(container.read(recorderProvider).status, RecStatus.paused);
+      expect(label, findsNothing);
       container.read(recorderProvider.notifier).discard();
     });
 
@@ -239,7 +263,7 @@ await t.sendKeyEvent(LogicalKeyboardKey.space); // not while on History    expec
       await press(t, ZwiftButton.a);
       expect(status(), RecStatus.recording);
       await press(t, ZwiftButton.right);
-      expect(container.read(rideViewProvider), RideView.map);
+      expect(container.read(rideViewProvider), RideView.chart);
       container.read(recorderProvider.notifier).discard();
     });
 
@@ -280,7 +304,7 @@ await t.sendKeyEvent(LogicalKeyboardKey.space); // not while on History    expec
       await open(t, const Size(1400, 900), connected: true);
       Focus.of(t.element(find.text('Dashboard'))).requestFocus();
       await t.pump();
-      for (final next in ['Map', 'Chart', 'World']) {
+      for (final next in ['Chart', 'Map', 'World']) {
         await press(t, ZwiftButton.right);
         expect(FocusManager.instance.primaryFocus,
             Focus.of(t.element(find.text(next))), reason: next);
