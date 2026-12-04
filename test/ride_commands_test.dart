@@ -36,18 +36,39 @@ void main() {
     c.read(recorderProvider.notifier).discard();
   });
 
-  test('nudge moves the target, but not while a plan owns it', () {
+  test('nudge moves the target; under a plan, every step left', () {
     final before = target();
     cmd.nudge(5);
     expect(target(), before + 5);
 
-    c.read(rideSessionProvider.notifier).startPlan(
+    final s = c.read(rideSessionProvider.notifier);
+    s.startPlan(
         const Plan('p', [
-          PlanBlock([PlanStep(60, 150)])
+          PlanBlock([PlanStep(60, 150), PlanStep(60, 200)])
         ]),
         null);
     cmd.nudge(25);
-    expect(target(), 150);
+    expect(target(), 175);
+    s.skipPlanStep();
+    expect(target(), 225);
+    c.read(recorderProvider.notifier).discard();
+  });
+
+  test('a free plan step rides on gears, then back to ERG', () {
+    final s = c.read(rideSessionProvider.notifier);
+    int gear() => c.read(trainerControllerProvider).gear;
+    s.startPlan(
+        const Plan('p', [
+          PlanBlock([PlanStep(60, 50, 50, true), PlanStep(60, 200)])
+        ]),
+        null);
+    expect(c.read(trainerControllerProvider).simulating, isTrue);
+    final g = gear();
+    cmd.nudge(5);
+    expect(gear(), g + 1);
+    s.skipPlanStep();
+    expect(c.read(trainerControllerProvider).simulating, isFalse);
+    expect(target(), 200);
     c.read(recorderProvider.notifier).discard();
   });
 

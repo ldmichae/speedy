@@ -56,6 +56,32 @@ void main() {
       expect(tickPlan(run(), recorderSeconds: 125, recording: true).next,
           isNull);
     });
+
+    test('a nudge offset moves every step and carries on', () {
+      final r = PlanRun('p', steps, 100, 0, offset: 20);
+      var t = tickPlan(r, recorderSeconds: 103, recording: true);
+      expect(t.send, 170);
+      t = tickPlan(t.next!, recorderSeconds: 112, recording: true, applied: 170);
+      expect(t.send, 220);
+      expect(t.next!.offset, 20);
+    });
+
+    test('a free step sends no target', () {
+      const free = [PlanStep(10, 50, 50, true), PlanStep(10, 200)];
+      final r = PlanRun('p', free, 100, 0);
+      var t = tickPlan(r, recorderSeconds: 103, recording: true);
+      expect(t.next!.free, isTrue);
+      expect(t.send, isNull);
+      t = tickPlan(t.next!, recorderSeconds: 112, recording: true);
+      expect(t.send, 200);
+    });
+
+    test('a free step survives storage', () {
+      final p = Plan.fromJson(const Plan('p', [
+        PlanBlock([PlanStep(60, 50, 50, true)])
+      ]).toJson())!;
+      expect(p.expand().single.free, isTrue);
+    });
   });
 
   group('tickRoute', () {

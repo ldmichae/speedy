@@ -1,12 +1,17 @@
 /// One interval: [seconds] long, going from [from] to [to] (equal = flat).
 /// Values are watts, or percent of FTP inside an unresolved [Plan].
+/// A [free] step sets no target: the trainer rides a flat road on gears
+/// (an all-out effort, an FTP test); [from] and [to] only draw it.
 class PlanStep {
-  const PlanStep(this.seconds, this.from, [int? to]) : to = to ?? from;
+  const PlanStep(this.seconds, this.from, [int? to, this.free = false])
+      : to = to ?? from;
   final int seconds;
   final int from;
   final int to;
+  final bool free;
 
-  Map<String, Object?> toJson() => {'s': seconds, 'a': from, 'b': to};
+  Map<String, Object?> toJson() =>
+      {'s': seconds, 'a': from, 'b': to, if (free) 'f': true};
 }
 
 /// [steps] ridden [repeat] times in a row. A plain step is a block of one.
@@ -43,7 +48,7 @@ class Plan {
     if (!percent) return expand();
     final f = ftp!;
     int w(int pct) => (pct * f / 100).round();
-    return [for (final s in expand()) PlanStep(s.seconds, w(s.from), w(s.to))];
+    return [for (final s in expand()) PlanStep(s.seconds, w(s.from), w(s.to), s.free)];
   }
 
   Map<String, Object?> toJson() => {
@@ -66,7 +71,7 @@ class Plan {
       if (a is! int || b is! int || a < 0 || b < 0 || a > max || b > max) {
         return null;
       }
-      return PlanStep(s['s'] as int, a, b);
+      return PlanStep(s['s'] as int, a, b, s['f'] == true);
     }
 
     List<PlanStep>? steps(Object? l) {

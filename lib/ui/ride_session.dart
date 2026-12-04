@@ -30,14 +30,20 @@ double? lapPower(PlanRun run, List<RideSample> samples) {
 /// A plan being ridden, in watts. It rides on the recording's clock, so
 /// pausing (or losing the trainer, which pauses the recording) pauses it.
 /// [origin] is the recording second the plan's second 0 falls on.
+/// [offset] watts, from the rider's nudges, are added to every step left.
 class PlanRun {
-  const PlanRun(this.name, this.steps, this.origin, this.elapsed);
+  const PlanRun(this.name, this.steps, this.origin, this.elapsed,
+      {this.offset = 0});
   final String name;
   final List<PlanStep> steps;
   final int origin;
   final int elapsed;
+  final int offset;
 
   int? get step => steps.indexAt(elapsed);
+
+  /// The step being ridden sets no target: the rider is on gears.
+  bool get free => step != null && steps[step!].free;
 }
 
 /// A course being ridden (one route, or a tour). [origin] is the ride
@@ -90,14 +96,18 @@ bool canSimulate(RideCourse course) =>
 /// What a plan does on one recorder update: its next state (null once it
 /// has ended; the ride goes on at the last target) and the target to send,
 /// if one is due. [applied] is the last target sent, so a step is sent once.
+/// A free step sends nothing; the rider's offset moves every other target.
 ({PlanRun? next, int? send}) tickPlan(PlanRun run,
     {required int recorderSeconds, required bool recording, int? applied}) {
   final elapsed = recorderSeconds - run.origin;
-  final watts = run.steps.wattsAt(elapsed);
-  if (watts == null) return (next: null, send: null);
+  final planned = run.steps.wattsAt(elapsed);
+  if (planned == null) return (next: null, send: null);
+  final next =
+      PlanRun(run.name, run.steps, run.origin, elapsed, offset: run.offset);
+  final watts = (planned + run.offset).clamp(0, 1 << 30);
   return (
-    next: PlanRun(run.name, run.steps, run.origin, elapsed),
-    send: recording && watts != applied ? watts : null,
+    next: next,
+    send: recording && !next.free && watts != applied ? watts : null,
   );
 }
 
@@ -281,13 +291,18 @@ class RideSession extends Notifier<RideSessionState> {
     if (r == null || i == null) return;
     state = RideSessionState(
         plan: PlanRun(
-            r.name, r.steps, r.origin - (r.steps.endOf(i) - r.elapsed), r.elapsed),
+            r.name, r.steps, r.origin - (r.steps.endOf(i) - r.elapsed), r.elapsed,
+            offset: r.offset),
         route: _route);
     _syncPlan();
   }
 
-  void stopPlan() =>
-      state = RideSessionState(route: _route, freeRide: state.freeRide);
+  /// Ends the plan. Leaving a free step goes back to ERG at the last target.
+  void stopPlan() {
+    final wasFree = _plan?.free ?? false;
+    state = RideSessionState(route: _route, freeRide: state.freeRide);
+    if (wasFree) _leaveSim();
+  }
 
   /// Starts recording (or resumes it) and puts the rider at the start of
   /// [course], or of [stage] for a tour (the ride ends with that stage; see
@@ -363,13 +378,23 @@ class RideSession extends Notifier<RideSessionState> {
     trainer.setGrade(_roadGrade);
   }
 
-  /// Harder (positive) or easier: a gear on the road, else the ERG target
-  /// by [watts]; nothing while a plan sets the target. Every control that
-  /// moves the effort comes through here: keys, shifters, the ERG tile.
+  /// Harder (positive) or easier: a gear on the road or a plan's free step;
+  /// under a plan, [watts] more on every step left (see [PlanRun.offset]);
+  /// else the ERG target by [watts]. Every control that moves the effort
+  /// comes through here: keys, shifters, the ERG tile.
   void nudge(int watts) {
-    if (_plan != null) return;
     final trainer = ref.read(trainerControllerProvider.notifier);
-    state.road ? trainer.shift(watts.sign) : trainer.adjustTarget(watts);
+    final p = _plan;
+    if (p != null && !p.free) {
+      state = RideSessionState(
+          plan: PlanRun(p.name, p.steps, p.origin, p.elapsed,
+              offset: p.offset + watts),
+          route: _route);
+      return _syncPlan();
+    }
+    (p?.free ?? state.road)
+        ? trainer.shift(watts.sign)
+        : trainer.adjustTarget(watts);
   }
 
   /// Back to ERG at the last target; the route and map carry on.
@@ -407,6 +432,15 @@ class RideSession extends Notifier<RideSessionState> {
         applied: _applied);
     if (t.next == null) return stopPlan(); // the ride goes on at the last target
     state = RideSessionState(plan: t.next, route: _route);
+    if (t.next!.free) {
+      _applied = null; // so the next targeted step is sent on leaving
+      // A flat road on gears; again after a reconnect put the trainer in ERG.
+      if (rec.status == RecStatus.recording &&
+          !ref.read(trainerControllerProvider).simulating) {
+        ref.read(trainerControllerProvider.notifier).setGrade(0);
+      }
+      return;
+    }
     if (t.send != null) {
       _applied = t.send;
       ref.read(trainerControllerProvider.notifier).setTarget(t.send!);

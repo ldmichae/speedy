@@ -303,31 +303,31 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
         ref.watch(trainerControllerProvider.select((s) => s.targetWatts));
     final lock = ref.watch(targetLockProvider);
     final following = lock != null;
+    final plan = ref.watch(planRunProvider);
+    final offset = plan?.offset ?? 0;
     final grade =
         ref.watch(trainerControllerProvider.select((s) => s.gradePercent));
     final gear = ref.watch(trainerControllerProvider.select((s) => s.gear));
     final theme = Theme.of(context);
 
-    // On the road the buttons shift gears; under a plan they rest.
+    // On the road (or a plan's free step) the buttons shift gears; under a
+    // plan they move every step left, which the label keeps saying.
     Widget button(int delta) => Tooltip(
-          message: switch (lock) {
-            TargetLock.plan =>
-              'The plan sets the target. Stop the plan to adjust it.',
-            TargetLock.simulation =>
-              delta > 0 ? 'Shift harder' : 'Shift easier',
-            null => delta > 0
-                ? 'Raise target by $delta W'
-                : 'Lower target by ${-delta} W',
-          },
+          message: grade != null
+              ? (delta > 0 ? 'Shift harder' : 'Shift easier')
+              : lock == TargetLock.plan
+                  ? (delta > 0
+                      ? 'Add $delta W to every step left in the plan'
+                      : 'Take ${-delta} W off every step left in the plan')
+                  : (delta > 0
+                      ? 'Raise target by $delta W'
+                      : 'Lower target by ${-delta} W'),
           child: IconButton.filledTonal(
             style: IconButton.styleFrom(
                 minimumSize: Size.square(isTouchUi(context) ? 56 : 40)),
             icon: Icon(delta > 0 ? Icons.add : Icons.remove),
-            onPressed: switch (lock) {
-              TargetLock.plan => null,
-              _ => () =>
-                  ref.read(rideSessionProvider.notifier).nudge(delta),
-            },
+            onPressed: () =>
+                ref.read(rideSessionProvider.notifier).nudge(delta),
           ),
         );
 
@@ -341,7 +341,13 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
             child:
                 Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               if (lock == TargetLock.plan)
-                Text('Target set by plan',
+                Text(
+                    plan!.free
+                        ? 'Free step: ride on gears'
+                        : offset == 0
+                            ? 'Target set by plan'
+                            : 'Plan ${offset > 0 ? '+' : '−'}${offset.abs()} W'
+                                ' on all steps',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodyMedium)
@@ -418,7 +424,10 @@ class _ChartTile extends ConsumerWidget {
                 samples: rec.samples,
                 settings: settings,
                 units: ref.watch(rideUnitsProvider),
-                planned: run?.steps.outline(run.origin.toDouble()),
+                planned: run?.steps
+                    .outline(run.origin.toDouble())
+                    .map((p) => (p.$1, p.$2 + run.offset))
+                    .toList(),
               ),
             ),
             const SizedBox(height: 8),
