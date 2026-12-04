@@ -424,11 +424,17 @@ class PlanBar extends ConsumerWidget {
                         style: muted),
                   ]),
             ),
-            Semantics(
-              label: 'Step time left',
-              child: Text(clock(Duration(seconds: left)),
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()])),
+            // Shrinks only when large text and the buttons fill the row.
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Semantics(
+                  label: 'Step time left',
+                  child: Text(clock(Duration(seconds: left)),
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()])),
+                ),
+              ),
             ),
             IconButton(
               tooltip: paused ? 'Resume' : 'Pause',
@@ -452,11 +458,16 @@ class PlanBar extends ConsumerWidget {
                   '${o == 0 ? '' : '  (${o > 0 ? '+' : '−'}${o.abs()} W on all steps)'}',
                   style: theme.textTheme.titleMedium),
             ),
-            Text(
-                next == null
-                    ? 'Last step'
-                    : 'Next: ${watts(next)} · ${clock(Duration(seconds: next.seconds))}',
-                style: muted),
+            const SizedBox(width: 8),
+            // Bounded so large text wraps instead of crowding out the target.
+            Flexible(
+              child: Text(
+                  next == null
+                      ? 'Last step'
+                      : 'Next: ${watts(next)} · ${clock(Duration(seconds: next.seconds))}',
+                  textAlign: TextAlign.end,
+                  style: muted),
+            ),
           ]),
           const SizedBox(height: 8),
           // Thick bar: this step. Thin bar: the whole plan.
