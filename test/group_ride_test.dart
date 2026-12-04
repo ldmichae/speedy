@@ -63,13 +63,16 @@ void main() {
   late StreamController<Object?> incoming;
   late List<String> sent;
   Uri? dialled;
+  var refuse = false; // the room turns every connection away
   ProviderContainer open() {
     incoming = StreamController<Object?>();
     sent = [];
+    refuse = false;
     final c = ProviderContainer(overrides: [
       groupRideUrlProvider.overrideWithValue(Uri.parse('wss://w.example/room/')),
       groupSocketProvider.overrideWithValue((url) async {
         dialled = url;
+        if (refuse) throw Exception('refused');
         return (stream: incoming.stream, send: sent.add, close: () async {});
       }),
     ]);
@@ -196,6 +199,34 @@ void main() {
     final g = c.read(groupRideProvider)!;
     expect((g.host, g.connected, g.route!.name), (true, true, 'Loop'));
     group.start(); // still the one who starts the ride
+    expect(sent.last, groupStartMessage);
+    group.leave();
+  });
+
+  testWidgets('a host whose rejoin fails keeps their key for the next try',
+      (t) async {
+    final c = open();
+    final group = c.read(groupRideProvider.notifier);
+    await group.host('K7QX2P', route, 2, 'Me');
+    final key = dialled!.queryParameters['key'];
+    await incoming.close();
+    await t.pump();
+
+    // The old connection still holds the seat: the key is turned away, and
+    // so is a fresh room under the same code (code_taken).
+    refuse = true;
+    await group.rejoin();
+    expect(dialled!.queryParameters.containsKey('host'), isTrue);
+    expect(c.read(groupRideProvider)!.error, isNotNull);
+
+    refuse = false;
+    incoming = StreamController<Object?>();
+    await group.rejoin();
+    expect(dialled.toString(), 'wss://w.example/room/K7QX2P?key=$key');
+    incoming.add(hello());
+    await t.pump();
+    expect(c.read(groupRideProvider)!.host, isTrue);
+    group.start();
     expect(sent.last, groupStartMessage);
     group.leave();
   });

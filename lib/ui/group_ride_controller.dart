@@ -105,11 +105,16 @@ class GroupRideController extends Notifier<GroupRide?> {
   String get savedName => ref.read(prefsProvider)?.getString(_nameKey) ?? '';
 
   /// Starts group [code] for [max] riders on [route], and waits in its lobby.
-  Future<void> host(String code, SavedRoute route, int max, String name) {
-    final key = _key = newHostKey();
-    return _connect(GroupRide(code, host: true, route: route, max: max), name,
+  Future<void> host(
+      String code, SavedRoute route, int max, String name) async {
+    final key = newHostKey();
+    await _connect(GroupRide(code, host: true, route: route, max: max), name,
         '$code?host&max=$max&key=$key',
         sendRoute: true);
+    // Only a room made with the new key replaces the old one: a rejoin whose
+    // fresh room was refused still has the old room, which knows the old key.
+    final g = state;
+    if (g != null && g.code == code && g.host && g.connected) _key = key;
   }
 
   /// Joins group [code], leaving any group you were in.
