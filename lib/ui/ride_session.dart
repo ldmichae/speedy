@@ -6,6 +6,7 @@ import '../core/ride_recording.dart';
 import '../core/ride_stats.dart';
 import '../core/route.dart';
 import '../core/tour.dart';
+import '../devices/trainer_session.dart';
 import 'recorder_controller.dart';
 import 'tour_controller.dart';
 import 'trainer_controller.dart';
@@ -30,14 +31,90 @@ double? lapPower(PlanRun run, List<RideSample> samples) {
 /// A plan being ridden, in watts. It rides on the recording's clock, so
 /// pausing (or losing the trainer, which pauses the recording) pauses it.
 /// [origin] is the recording second the plan's second 0 falls on.
+/// [nudges] are the rider's: (plan second, watts added from then on), oldest
+/// first, so each one moves only the steps left when it was made.
 class PlanRun {
-  const PlanRun(this.name, this.steps, this.origin, this.elapsed);
+  const PlanRun(this.name, this.steps, this.origin, this.elapsed,
+      {this.nudges = const []});
   final String name;
   final List<PlanStep> steps;
   final int origin;
   final int elapsed;
+  final List<(int, int)> nudges;
 
   int? get step => steps.indexAt(elapsed);
+
+  /// The step being ridden sets no target: the rider is on gears.
+  bool get free => step != null && steps[step!].free;
+
+  /// Watts the rider's nudges add now.
+  int get offset => offsetAt(elapsed);
+
+  /// [watts] more from now on. The offset moves by exactly what was asked;
+  /// each target is clamped on its own ([targetAt]), so less never turns
+  /// into more on a later step.
+  PlanRun nudged(int watts) => PlanRun(name, steps, origin, elapsed, nudges: [
+        for (final n in nudges)
+          if (n.$1 < elapsed) n,
+        (elapsed, offset + watts),
+      ]);
+
+  int offsetAt(num t) {
+    var o = 0;
+    for (final (at, w) in nudges) {
+      if (at <= t) o = w;
+    }
+    return o;
+  }
+
+  /// The target sent at plan second [t]: the step, nudged, within what the
+  /// trainer takes; null once finished.
+  int? targetAt(int t) {
+    final w = steps.wattsAt(t);
+    return w == null ? null : TrainerSession.clampTarget(w + offsetAt(t));
+  }
+
+  /// Corner points (recording seconds, watts) for the chart: each nudge from
+  /// when it was made, within the trainer's limits. Free steps as planned.
+  List<(double, double)> outline() {
+    final pts = <(double, double)>[];
+    var t0 = 0;
+    for (final s in steps) {
+      final t1 = t0 + s.seconds, start = t0;
+      double planned(int t) =>
+          s.from + (s.to - s.from) * (t - start) / s.seconds;
+      final cuts = [
+        t0,
+        for (final (at, _) in nudges)
+          if (at > t0 && at < t1) at,
+        t1,
+      ];
+      for (var i = 0; i + 1 < cuts.length; i++) {
+        final a = cuts[i], b = cuts[i + 1];
+        final o = s.free ? 0 : offsetAt(a);
+        _clampedLine(pts, (origin + a * 1.0, planned(a) + o),
+            (origin + b * 1.0, planned(b) + o));
+      }
+      t0 = t1;
+    }
+    return pts;
+  }
+}
+
+/// Adds the line [p]–[q] to [pts] as the trainer rides it: flat where it
+/// passes 0 W or the trainer's maximum, bending where it reaches them.
+void _clampedLine(
+    List<(double, double)> pts, (double, double) p, (double, double) q) {
+  const hi = TrainerSession.maxTargetWatts * 1.0;
+  final bends = [
+    for (final edge in const [0.0, hi])
+      if ((p.$2 - edge) * (q.$2 - edge) < 0)
+        (p.$1 + (q.$1 - p.$1) * (edge - p.$2) / (q.$2 - p.$2), edge),
+  ]..sort((x, y) => x.$1.compareTo(y.$1));
+  pts
+    ..add((p.$1, p.$2.clamp(0.0, hi)))
+    ..addAll(bends)
+    ..add((q.$1, q.$2.clamp(0.0, hi)));
 }
 
 /// A course being ridden (one route, or a tour). [origin] is the ride
@@ -77,9 +154,10 @@ class RideSessionState {
   final RouteRun? route;
   final bool freeRide;
 
-  /// The trainer simulates a road (a route's grade, or flat on a free ride)
-  /// rather than holding an ERG target.
-  bool get road => freeRide || (route?.simulate ?? false);
+  /// The trainer simulates a road (a route's grade, or flat on a free ride
+  /// or a plan's free step) rather than holding an ERG target.
+  bool get road =>
+      freeRide || (route?.simulate ?? false) || (plan?.free ?? false);
 }
 
 /// Whether [course] has the heights to ride as a road: a tour rides flat
@@ -90,14 +168,17 @@ bool canSimulate(RideCourse course) =>
 /// What a plan does on one recorder update: its next state (null once it
 /// has ended; the ride goes on at the last target) and the target to send,
 /// if one is due. [applied] is the last target sent, so a step is sent once.
+/// A free step sends nothing; the rider's offset moves every other target.
 ({PlanRun? next, int? send}) tickPlan(PlanRun run,
     {required int recorderSeconds, required bool recording, int? applied}) {
   final elapsed = recorderSeconds - run.origin;
-  final watts = run.steps.wattsAt(elapsed);
+  final watts = run.targetAt(elapsed);
   if (watts == null) return (next: null, send: null);
+  final next =
+      PlanRun(run.name, run.steps, run.origin, elapsed, nudges: run.nudges);
   return (
-    next: PlanRun(run.name, run.steps, run.origin, elapsed),
-    send: recording && watts != applied ? watts : null,
+    next: next,
+    send: recording && !next.free && watts != applied ? watts : null,
   );
 }
 
@@ -214,8 +295,10 @@ class RideSession extends Notifier<RideSessionState> {
   PlanRun? get _plan => state.plan;
   RouteRun? get _route => state.route;
 
-  /// The grade the road rides at now: the route's, or flat on a free ride.
-  double get _roadGrade => _route?.gradeAt(_at) ?? 0;
+  /// The grade the road rides at now: a simulated route's, else flat (a free
+  /// ride, or a plan's free step with a map beside it).
+  double get _roadGrade =>
+      (_route?.simulate ?? false) ? _route!.gradeAt(_at) : 0;
 
   @override
   RideSessionState build() {
@@ -281,13 +364,18 @@ class RideSession extends Notifier<RideSessionState> {
     if (r == null || i == null) return;
     state = RideSessionState(
         plan: PlanRun(
-            r.name, r.steps, r.origin - (r.steps.endOf(i) - r.elapsed), r.elapsed),
+            r.name, r.steps, r.origin - (r.steps.endOf(i) - r.elapsed), r.elapsed,
+            nudges: r.nudges),
         route: _route);
     _syncPlan();
   }
 
-  void stopPlan() =>
-      state = RideSessionState(route: _route, freeRide: state.freeRide);
+  /// Ends the plan. Leaving a free step goes back to ERG at the last target.
+  void stopPlan() {
+    final wasFree = _plan?.free ?? false;
+    state = RideSessionState(route: _route, freeRide: state.freeRide);
+    if (wasFree) _leaveSim();
+  }
 
   /// Starts recording (or resumes it) and puts the rider at the start of
   /// [course], or of [stage] for a tour (the ride ends with that stage; see
@@ -363,12 +451,17 @@ class RideSession extends Notifier<RideSessionState> {
     trainer.setGrade(_roadGrade);
   }
 
-  /// Harder (positive) or easier: a gear on the road, else the ERG target
-  /// by [watts]; nothing while a plan sets the target. Every control that
-  /// moves the effort comes through here: keys, shifters, the ERG tile.
+  /// Harder (positive) or easier: a gear on the road or a plan's free step;
+  /// under a plan, [watts] more on every step left (see [PlanRun.offset]);
+  /// else the ERG target by [watts]. Every control that moves the effort
+  /// comes through here: keys, shifters, the ERG tile.
   void nudge(int watts) {
-    if (_plan != null) return;
     final trainer = ref.read(trainerControllerProvider.notifier);
+    final p = _plan;
+    if (p != null && !p.free) {
+      state = RideSessionState(plan: p.nudged(watts), route: _route);
+      return _syncPlan();
+    }
     state.road ? trainer.shift(watts.sign) : trainer.adjustTarget(watts);
   }
 
@@ -407,6 +500,15 @@ class RideSession extends Notifier<RideSessionState> {
         applied: _applied);
     if (t.next == null) return stopPlan(); // the ride goes on at the last target
     state = RideSessionState(plan: t.next, route: _route);
+    if (t.next!.free) {
+      _applied = null; // so the next targeted step is sent on leaving
+      // A flat road on gears, at once even while paused (a reconnect is
+      // handled by the listener in [build], as for any road).
+      if (!ref.read(trainerControllerProvider).simulating) {
+        ref.read(trainerControllerProvider.notifier).setGrade(0);
+      }
+      return;
+    }
     if (t.send != null) {
       _applied = t.send;
       ref.read(trainerControllerProvider.notifier).setTarget(t.send!);

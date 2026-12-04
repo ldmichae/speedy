@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/plan.dart';
 import '../core/ride_recording.dart';
 import '../devices/trainer.dart';
+import '../devices/trainer_session.dart';
 import 'format.dart';
 import 'layout.dart';
 import 'plan_controller.dart';
@@ -20,7 +21,7 @@ class PlansScreen extends ConsumerWidget {
 
   Future<void> _edit(BuildContext context, WidgetRef ref, [Plan? old]) async {
     final plan = await Navigator.of(context).push<Plan>(
-      MaterialPageRoute(builder: (_) => PlanEditor(initial: old)),
+      MaterialPageRoute(builder: (_) => PlanEditor(initial: old, ftp: ref.read(ftpProvider))),
     );
     if (plan != null) ref.read(plansProvider.notifier).save(plan, old: old);
   }
@@ -112,8 +113,10 @@ class _StepRow {
   _StepRow(PlanStep s)
       : min = TextEditingController(text: _fmt(s.seconds / 60)),
         from = TextEditingController(text: '${s.from}'),
-        to = TextEditingController(text: s.to == s.from ? '' : '${s.to}');
+        to = TextEditingController(text: s.to == s.from ? '' : '${s.to}'),
+        free = s.free;
   final TextEditingController min, from, to;
+  bool free;
 
   static String _fmt(double m) =>
       m == m.roundToDouble() ? '${m.round()}' : '$m';
@@ -130,8 +133,11 @@ class _BlockRows {
 /// Edits a plan as blocks of steps (minutes, start, optional ramp-to), each
 /// block repeatable, with a live chart. Pops the finished [Plan].
 class PlanEditor extends StatefulWidget {
-  const PlanEditor({super.key, this.initial});
+  const PlanEditor({super.key, this.initial, this.ftp});
   final Plan? initial;
+
+  /// Converts targets on a Watts ↔ % FTP switch and shows % steps in watts.
+  final int? ftp;
 
   @override
   State<PlanEditor> createState() => _PlanEditorState();
@@ -159,7 +165,7 @@ class _PlanEditorState extends State<PlanEditor> {
         final m = double.tryParse(r.min.text), a = int.tryParse(r.from.text);
         if (m == null || m <= 0 || a == null) continue;
         steps.add(PlanStep((m * 60).round().clamp(1, 1 << 30), a,
-            int.tryParse(r.to.text) ?? a));
+            int.tryParse(r.to.text) ?? a, r.free));
       }
       for (var i = 0; i < n; i++) {
         out.addAll(steps);
@@ -183,7 +189,7 @@ class _PlanEditorState extends State<PlanEditor> {
           return setState(() => _error = 'Each step needs minutes above 0 '
               'and 0–$max ${_percent ? '% FTP' : 'W'}; repeats at least 1.');
         }
-        steps.add(PlanStep((m * 60).round().clamp(1, 1 << 30), a, z));
+        steps.add(PlanStep((m * 60).round().clamp(1, 1 << 30), a, z, r.free));
       }
       blocks.add(PlanBlock(steps, repeat: n!));
     }
@@ -192,10 +198,38 @@ class _PlanEditorState extends State<PlanEditor> {
         .pop(Plan(name.isEmpty ? 'Untitled' : name, blocks, percent: _percent));
   }
 
-  Widget _field(TextEditingController c, String label, {bool decimal = false}) =>
+  /// Rewrites every step's targets in the new unit, using the rider's FTP.
+  void _setPercent(bool percent) {
+    final f = widget.ftp;
+    if (f != null && f > 0 && percent != _percent) {
+      String conv(String t) {
+        final v = int.tryParse(t);
+        if (v == null) return t;
+        return '${(percent ? v * 100 / f : v * f / 100).round()}';
+      }
+      for (final b in _blocks) {
+        for (final r in b.steps) {
+          r.from.text = conv(r.from.text);
+          r.to.text = conv(r.to.text);
+        }
+      }
+    }
+    setState(() => _percent = percent);
+  }
+
+  /// "= 250 W" under a % FTP field, when the FTP is known.
+  String? _watts(TextEditingController c) {
+    final f = widget.ftp, v = int.tryParse(c.text);
+    return _percent && f != null && v != null
+        ? '= ${(v * f / 100).round()} W'
+        : null;
+  }
+
+  Widget _field(TextEditingController c, String label,
+          {bool decimal = false, String? helper}) =>
       TextField(
         controller: c,
-        decoration: InputDecoration(labelText: label),
+        decoration: InputDecoration(labelText: label, helperText: helper),
         onChanged: (_) => setState(() {}),
         keyboardType: TextInputType.numberWithOptions(decimal: decimal),
         inputFormatters: [
@@ -226,9 +260,23 @@ class _PlanEditorState extends State<PlanEditor> {
             Row(children: [
               Expanded(child: _field(r.min, 'Minutes', decimal: true)),
               const SizedBox(width: 12),
-              Expanded(child: _field(r.from, unit)),
+              Expanded(
+                  child: _field(r.from, r.free ? '$unit (chart only)' : unit,
+                      helper: _watts(r.from))),
               const SizedBox(width: 12),
-              Expanded(child: _field(r.to, 'Ramp to (optional)')),
+              Expanded(
+                  child: _field(r.to, 'Ramp to (optional)',
+                      helper: _watts(r.to))),
+              IconButton(
+                tooltip: r.free
+                    ? 'Free step: no target, ride on gears. Tap for a target.'
+                    : 'Make this a free step: no target, ride on gears '
+                        '(an all-out effort, an FTP test)',
+                isSelected: r.free,
+                icon: const Icon(Icons.directions_bike_outlined),
+                selectedIcon: const Icon(Icons.directions_bike),
+                onPressed: () => setState(() => r.free = !r.free),
+              ),
               IconButton(
                 tooltip: 'Remove step',
                 icon: const Icon(Icons.close),
@@ -264,7 +312,7 @@ class _PlanEditorState extends State<PlanEditor> {
           ButtonSegment(value: true, label: Text('% of FTP')),
         ],
         selected: {_percent},
-        onSelectionChanged: (s) => setState(() => _percent = s.first),
+        onSelectionChanged: (s) => _setPercent(s.first),
       ),
     ]);
     final blocks = <Widget>[
@@ -344,7 +392,13 @@ class PlanBar extends ConsumerWidget {
     final rec = ref.read(recorderProvider.notifier);
     final left = run.steps.endOf(step) - run.elapsed;
     final s = run.steps[step];
-    final watts = s.from == s.to ? '${s.from} W' : '${s.from}→${s.to} W';
+    final o = run.offset,
+        a = TrainerSession.clampTarget(s.from + o),
+        b = TrainerSession.clampTarget(s.to + o);
+    final watts = s.free
+        ? 'free, on gears'
+        : '${a == b ? '$a W' : '$a→$b W'}'
+            '${o == 0 ? '' : ' (${o > 0 ? '+' : '−'}${o.abs()} W on all steps)'}';
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(

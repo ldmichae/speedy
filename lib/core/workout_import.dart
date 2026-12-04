@@ -63,9 +63,8 @@ Plan _zwo(String text, String fallback) {
           PlanStep(secs(e, 'OffDuration'), pct(num(e, 'OffPower'))),
         ], repeat: n < 1 ? 1 : n));
       case 'FreeRide' || 'MaxEffort':
-        // shortcut: ERG needs a target, so free/max sections ride at 50% FTP;
-        // upgrade if plans gain a "no target" step.
-        blocks.add(PlanBlock([PlanStep(secs(e, 'Duration'), 50)]));
+        // No target: ridden on gears. 50% FTP only draws it on the chart.
+        blocks.add(PlanBlock([PlanStep(secs(e, 'Duration'), 50, 50, true)]));
       // Text events, cadence hints etc. carry no target: ignored.
     }
   }

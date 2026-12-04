@@ -35,6 +35,22 @@ void main() {
     expect(t.getTopLeft(find.byType(PlanPreview)).dy, lessThan(300));
   });
 
+  testWidgets('switching units converts targets with the FTP', (t) async {
+    await t.pumpWidget(const ProviderScope(
+        child: MaterialApp(home: PlanEditor(ftp: 250))));
+    final target = find.widgetWithText(TextField, 'W');
+    await t.enterText(target, '200');
+    await t.tap(find.text('% of FTP'));
+    await t.pump();
+    expect(find.widgetWithText(TextField, '80'), findsOneWidget);
+    expect(find.text('= 200 W'), findsOneWidget);
+
+    await t.tap(find.text('Watts'));
+    await t.pump();
+    expect(find.widgetWithText(TextField, '200'), findsOneWidget);
+    expect(find.text('= 200 W'), findsNothing);
+  });
+
   testWidgets('wide windows put the chart on the right', (t) async {
     await open(t, const Size(1400, 800));
     expect(t.getTopLeft(find.byType(PlanPreview)).dx, greaterThan(800));
