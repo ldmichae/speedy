@@ -21,14 +21,36 @@ assert.equal(reached, 'K7QX2P');
 // A room: fake storage and sockets.
 const storage = () => {
   const m = new Map();
-  return { get: async (k) => m.get(k), put: async (k, v) => m.set(k, v), deleteAll: async () => m.clear() };
+  return {
+    get: async (k) => m.get(k),
+    put: async (k, v) => m.set(k, v),
+    deleteAll: async () => m.clear(),
+    setAlarm: async (at) => m.set('alarm', at),
+  };
 };
-const sock = (id, host = false) => ({
+const sock = (id, host = false, heard = Date.now()) => ({
   got: [],
+  closed: false,
+  att: { id, host, heard },
   send(t) { this.got.push(JSON.parse(t)); },
-  close() {},
-  deserializeAttachment: () => ({ id, host }),
+  close() { this.closed = true; },
+  deserializeAttachment() { return this.att; },
+  serializeAttachment(a) { this.att = a; },
 });
+
+// Lets a room accept a socket in node, which has no WebSocketPair (and no
+// status 101): returns the new socket's attachment, or the refusal status.
+const enter = async (room, path) => {
+  let att = null;
+  globalThis.WebSocketPair = function () { return [{}, { serializeAttachment: (a) => (att = a), send() {} }]; };
+  room.state.acceptWebSocket = () => {};
+  try {
+    return (await room.fetch(ws(path))).status;
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e; // the 101
+    return att;
+  }
+};
 
 // Only a host may open a room, of 2 to 8; only a joiner may enter one with a
 // route, and only while there is room.
@@ -42,7 +64,7 @@ await s.put('route', '{}');
 await s.put('max', 3);
 const taken = new Room({ storage: s, getWebSockets: () => [] });
 assert.equal((await taken.fetch(ws('/room/K7QX2P?host&max=4'))).status, 409);
-const full = new Room({ storage: s, getWebSockets: () => Array(3) });
+const full = new Room({ storage: s, getWebSockets: () => [sock('a'), sock('b'), sock('c')] });
 assert.equal((await full.fetch(ws('/room/K7QX2P'))).status, 403);
 
 const [h, b, c] = [sock('h', true), sock('b'), sock('c')];
@@ -74,11 +96,47 @@ assert.deepEqual(b.got, []);
 for (const junk of ['nope', '[1]', 'null', 'x'.repeat(600), '{"route":1}']) await room.webSocketMessage(b, junk);
 assert.equal(c.got.length, 1);
 
-// Leaving is announced; the last one out deletes the route.
+// Leaving is announced; the group outlives the last one out for a while, in
+// case they come back, and is deleted only if nobody did.
 await room.webSocketClose(b);
 assert.deepEqual(c.got[1], { id: 'b', left: true });
-assert.ok(await st.get('route'));
+assert.equal(await st.get('alarm'), undefined);
 open = [h];
 await room.webSocketClose(h);
+assert.ok(await st.get('route'));
+assert.ok((await st.get('alarm')) > Date.now() + 60_000);
+open = [c];
+await room.alarm();
+assert.ok(await st.get('route')); // someone is back
+open = [];
+await room.alarm();
 assert.equal(await st.get('route'), undefined);
+
+// The host's key makes them host again on rejoining; nobody else's does.
+const ks = storage();
+const keyed = new Room({ storage: ks, getWebSockets: () => [] });
+const key = 'K'.repeat(16);
+assert.equal((await enter(keyed, `/room/K7QX2P?host&max=2&key=${key}`)).host, true);
+await ks.put('route', '{}');
+assert.equal((await enter(keyed, `/room/K7QX2P?key=${key}`)).host, true);
+assert.equal((await enter(keyed, `/room/K7QX2P?key=${'X'.repeat(16)}`)).host, false);
+assert.equal((await enter(keyed, '/room/K7QX2P')).host, false);
+assert.equal(await enter(keyed, '/room/K7QX2P?key=short'), 400);
+
+// A rider gone silent (their network lost) is closed and leaves, so the
+// place they held is free for them to come back to.
+const alive = sock('a'), dead = sock('d', false, Date.now() - 20_000);
+let pair = [alive, dead];
+const two = new Room({ storage: ks, getWebSockets: () => pair });
+const back = await enter(two, '/room/K7QX2P');
+assert.equal(back.host, false);
+assert.ok(dead.closed);
+assert.deepEqual(alive.got, [{ id: 'd', left: true }]);
+pair = [alive, sock('e')];
+assert.equal(await enter(two, '/room/K7QX2P'), 403); // still full of live riders
+
+// A rider's last-heard time is kept up as they talk.
+const quiet = sock('q', false, Date.now() - 12_000);
+await new Room({ storage: storage(), getWebSockets: () => [quiet] }).webSocketMessage(quiet, '{"n":"Q"}');
+assert.ok(Date.now() - quiet.att.heard < 1000);
 console.log('group-ride ok');

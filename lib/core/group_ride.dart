@@ -19,6 +19,12 @@ String newGroupCode([Random? random]) {
   return List.generate(6, (_) => _alphabet[r.nextInt(_alphabet.length)]).join();
 }
 
+/// The host's secret for the room, so a dropped host comes back as host.
+String newHostKey([Random? random]) {
+  final r = random ?? Random.secure();
+  return List.generate(24, (_) => _alphabet[r.nextInt(_alphabet.length)]).join();
+}
+
 /// What the rider typed as a code, tidied; null if it is not one.
 String? parseGroupCode(String typed) {
   final c = typed.trim().toUpperCase();

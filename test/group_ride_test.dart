@@ -63,13 +63,16 @@ void main() {
   late StreamController<Object?> incoming;
   late List<String> sent;
   Uri? dialled;
+  var refuse = false; // the room turns every connection away
   ProviderContainer open() {
     incoming = StreamController<Object?>();
     sent = [];
+    refuse = false;
     final c = ProviderContainer(overrides: [
       groupRideUrlProvider.overrideWithValue(Uri.parse('wss://w.example/room/')),
       groupSocketProvider.overrideWithValue((url) async {
         dialled = url;
+        if (refuse) throw Exception('refused');
         return (stream: incoming.stream, send: sent.add, close: () async {});
       }),
     ]);
@@ -82,7 +85,8 @@ void main() {
     final c = open();
     final group = c.read(groupRideProvider.notifier);
     await group.host('K7QX2P', route, 2, 'Me');
-    expect(dialled.toString(), 'wss://w.example/room/K7QX2P?host&max=2');
+    expect(dialled.toString(),
+        matches(r'^wss://w\.example/room/K7QX2P\?host&max=2&key=[A-Z2-9]{24}$'));
     expect(sent.first, groupRouteMessage(route));
     expect(sent[1], '{"n":"Me"}'); // here, not riding yet
 
@@ -173,6 +177,76 @@ void main() {
     incoming.add('{"id":"c","n":"Cy","c":"$on","m":0}'); // takes Ann's slot
     await pumpEventQueue();
     expect(c.read(courseRidersProvider).last.slot, 0);
+  });
+
+  testWidgets('a host who drops comes back as host, with the same route',
+      (t) async {
+    final c = open();
+    final group = c.read(groupRideProvider.notifier);
+    await group.host('K7QX2P', route, 2, 'Me');
+    final key = dialled!.queryParameters['key'];
+    await incoming.close(); // the connection drops in the lobby
+    await t.pump();
+    expect(c.read(groupRideProvider)!.error, isNotNull);
+
+    incoming = StreamController<Object?>();
+    sent.clear();
+    await group.rejoin();
+    expect(dialled.toString(), 'wss://w.example/room/K7QX2P?key=$key');
+    expect(sent.any((m) => m.startsWith('{"route"')), isFalse); // set already
+    incoming.add(hello());
+    await t.pump();
+    final g = c.read(groupRideProvider)!;
+    expect((g.host, g.connected, g.route!.name), (true, true, 'Loop'));
+    group.start(); // still the one who starts the ride
+    expect(sent.last, groupStartMessage);
+    group.leave();
+  });
+
+  testWidgets('a host whose rejoin fails keeps their key for the next try',
+      (t) async {
+    final c = open();
+    final group = c.read(groupRideProvider.notifier);
+    await group.host('K7QX2P', route, 2, 'Me');
+    final key = dialled!.queryParameters['key'];
+    await incoming.close();
+    await t.pump();
+
+    // The old connection still holds the seat: the key is turned away, and
+    // so is a fresh room under the same code (code_taken).
+    refuse = true;
+    await group.rejoin();
+    expect(dialled!.queryParameters.containsKey('host'), isTrue);
+    expect(c.read(groupRideProvider)!.error, isNotNull);
+
+    refuse = false;
+    incoming = StreamController<Object?>();
+    await group.rejoin();
+    expect(dialled.toString(), 'wss://w.example/room/K7QX2P?key=$key');
+    incoming.add(hello());
+    await t.pump();
+    expect(c.read(groupRideProvider)!.host, isTrue);
+    group.start();
+    expect(sent.last, groupStartMessage);
+    group.leave();
+  });
+
+  testWidgets('a host who drops in the countdown rides on rejoining',
+      (t) async {
+    final c = open();
+    final group = c.read(groupRideProvider.notifier);
+    await group.host('K7QX2P', route, 2, 'Me');
+    incoming.add(groupStartMessage);
+    await t.pump();
+    await incoming.close();
+    await t.pump();
+    incoming = StreamController<Object?>();
+    await group.rejoin();
+    incoming.add(hello(started: true));
+    await t.pump(const Duration(seconds: 1));
+    expect(c.read(groupRideProvider)!.started, isTrue);
+    expect(c.read(routeRunProvider)!.course.name, 'Loop');
+    group.leave();
   });
 
   testWidgets('the host may start without everyone', (t) async {
