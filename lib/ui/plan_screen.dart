@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/plan.dart';
 import '../core/ride_recording.dart';
 import '../devices/trainer.dart';
+import '../devices/trainer_session.dart';
 import 'format.dart';
 import 'layout.dart';
 import 'plan_controller.dart';
@@ -391,7 +392,9 @@ class PlanBar extends ConsumerWidget {
     final rec = ref.read(recorderProvider.notifier);
     final left = run.steps.endOf(step) - run.elapsed;
     final s = run.steps[step];
-    final o = run.offset, a = s.from + o, b = s.to + o;
+    final o = run.offset,
+        a = TrainerSession.clampTarget(s.from + o),
+        b = TrainerSession.clampTarget(s.to + o);
     final watts = s.free
         ? 'free, on gears'
         : '${a == b ? '$a W' : '$a→$b W'}'

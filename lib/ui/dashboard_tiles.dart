@@ -7,7 +7,6 @@ import '../core/target_status.dart';
 import '../core/units.dart';
 import 'format.dart';
 import 'layout.dart';
-import '../core/plan.dart';
 import 'metric_tile.dart';
 import 'route_tile.dart';
 import 'recorder_controller.dart';
@@ -424,10 +423,7 @@ class _ChartTile extends ConsumerWidget {
                 samples: rec.samples,
                 settings: settings,
                 units: ref.watch(rideUnitsProvider),
-                planned: run?.steps
-                    .outline(run.origin.toDouble())
-                    .map((p) => (p.$1, p.$2 + run.offset))
-                    .toList(),
+                planned: run?.outline(),
               ),
             ),
             const SizedBox(height: 8),

@@ -58,12 +58,45 @@ void main() {
     });
 
     test('a nudge offset moves every step and carries on', () {
-      final r = PlanRun('p', steps, 100, 0, offset: 20);
+      final r = PlanRun('p', steps, 100, 0, nudges: const [(0, 20)]);
       var t = tickPlan(r, recorderSeconds: 103, recording: true);
       expect(t.send, 170);
       t = tickPlan(t.next!, recorderSeconds: 112, recording: true, applied: 170);
       expect(t.send, 220);
       expect(t.next!.offset, 20);
+    });
+
+    test('nudged targets stay within what the trainer takes', () {
+      expect(PlanRun('p', steps, 0, 0, nudges: const [(0, -500)]).targetAt(3),
+          0);
+      expect(PlanRun('p', steps, 0, 0, nudges: const [(0, 2000)]).targetAt(3),
+          1500);
+    });
+
+    test('the chart keeps past targets and nudges from when they were made',
+        () {
+      // Nudged +20 at 5 s into the 150 W step, -200 at 15 s into the 200 W.
+      final r = PlanRun('p', steps, 100, 15,
+          nudges: const [(5, 20), (15, -200)]);
+      expect(r.outline(), [
+        (100.0, 150.0), (105.0, 150.0), // before any nudge
+        (105.0, 170.0), (110.0, 170.0),
+        (110.0, 220.0), (115.0, 220.0),
+        (115.0, 0.0), (120.0, 0.0), // clamped at 0 W
+      ]);
+    });
+
+    test('a ramp through 0 W bends where it reaches it', () {
+      final r = PlanRun('p', const [PlanStep(10, 0, 100)], 0, 0,
+          nudges: const [(0, -50)]);
+      expect(r.outline(), [(0.0, 0.0), (5.0, 0.0), (10.0, 50.0)]);
+    });
+
+    test('a free step is a road, so its gears come back after a reconnect',
+        () {
+      const free = [PlanStep(10, 50, 50, true), PlanStep(10, 200)];
+      expect(RideSessionState(plan: PlanRun('p', free, 0, 3)).road, isTrue);
+      expect(RideSessionState(plan: PlanRun('p', free, 0, 13)).road, isFalse);
     });
 
     test('a free step sends no target', () {
