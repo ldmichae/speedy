@@ -392,13 +392,16 @@ class PlanBar extends ConsumerWidget {
     final rec = ref.read(recorderProvider.notifier);
     final left = run.steps.endOf(step) - run.elapsed;
     final s = run.steps[step];
-    final o = run.offset,
-        a = TrainerSession.clampTarget(s.from + o),
-        b = TrainerSession.clampTarget(s.to + o);
-    final watts = s.free
-        ? 'free, on gears'
-        : '${a == b ? '$a W' : '$a→$b W'}'
-            '${o == 0 ? '' : ' (${o > 0 ? '+' : '−'}${o.abs()} W on all steps)'}';
+    final o = run.offset;
+    String watts(PlanStep s) {
+      final a = TrainerSession.clampTarget(s.from + o),
+          b = TrainerSession.clampTarget(s.to + o);
+      return s.free ? 'Free, on gears' : (a == b ? '$a W' : '$a→$b W');
+    }
+    final next = step + 1 < run.steps.length ? run.steps[step + 1] : null;
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall
+        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: Padding(
@@ -407,10 +410,30 @@ class PlanBar extends ConsumerWidget {
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             Expanded(
-              child: Text(
-                '${run.name} · step ${step + 1}/${run.steps.length}'
-                ' · $watts · ${clock(Duration(seconds: left))} left'
-                '${paused ? ' · paused' : ''}',
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('STEP ${step + 1} OF ${run.steps.length}',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.2)),
+                    Text('${run.name}${paused ? ' · paused' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: muted),
+                  ]),
+            ),
+            // Shrinks only when large text and the buttons fill the row.
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Semantics(
+                  label: 'Step time left',
+                  child: Text(clock(Duration(seconds: left)),
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()])),
+                ),
               ),
             ),
             IconButton(
@@ -427,7 +450,34 @@ class PlanBar extends ConsumerWidget {
                 icon: const Icon(Icons.stop),
                 onPressed: c.stopPlan),
           ]),
-          LinearProgressIndicator(value: run.elapsed / run.steps.totalSeconds),
+          Row(crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic, children: [
+            Expanded(
+              child: Text(
+                  '${watts(s)}'
+                  '${o == 0 ? '' : '  (${o > 0 ? '+' : '−'}${o.abs()} W on all steps)'}',
+                  style: theme.textTheme.titleMedium),
+            ),
+            const SizedBox(width: 8),
+            // Bounded so large text wraps instead of crowding out the target.
+            Flexible(
+              child: Text(
+                  next == null
+                      ? 'Last step'
+                      : 'Next: ${watts(next)} · ${clock(Duration(seconds: next.seconds))}',
+                  textAlign: TextAlign.end,
+                  style: muted),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          // Thick bar: this step. Thin bar: the whole plan.
+          LinearProgressIndicator(
+              value: 1 - left / s.seconds,
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(3)),
+          const SizedBox(height: 4),
+          LinearProgressIndicator(
+              value: run.elapsed / run.steps.totalSeconds, minHeight: 2),
         ]),
       ),
     );
