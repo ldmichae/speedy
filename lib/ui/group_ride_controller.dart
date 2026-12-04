@@ -93,6 +93,7 @@ class GroupRideController extends Notifier<GroupRide?> {
   StreamSubscription<Object?>? _sub;
   Timer? _timer, _countdown;
   String _name = 'Rider';
+  String? _key; // the host's, for the room to know them again
 
   @override
   GroupRide? build() {
@@ -104,18 +105,30 @@ class GroupRideController extends Notifier<GroupRide?> {
   String get savedName => ref.read(prefsProvider)?.getString(_nameKey) ?? '';
 
   /// Starts group [code] for [max] riders on [route], and waits in its lobby.
-  Future<void> host(String code, SavedRoute route, int max, String name) =>
-      _connect(GroupRide(code, host: true, route: route, max: max), name);
+  Future<void> host(String code, SavedRoute route, int max, String name) {
+    final key = _key = newHostKey();
+    return _connect(GroupRide(code, host: true, route: route, max: max), name,
+        '$code?host&max=$max&key=$key',
+        sendRoute: true);
+  }
 
   /// Joins group [code], leaving any group you were in.
   Future<void> join(String code, String name) =>
-      _connect(GroupRide(code), name);
+      _connect(GroupRide(code), name, code);
 
-  /// After a lost connection: back into the group.
+  /// After a lost connection: back into the group, as its host if you were.
   Future<void> rejoin() async {
     final g = state;
     if (g == null) return;
-    await join(g.code, _name);
+    if (g.host && _key != null) {
+      await _connect(
+          GroupRide(g.code,
+              host: true, route: g.route, max: g.max, started: g.started),
+          _name,
+          '${g.code}?key=$_key');
+    } else {
+      await join(g.code, _name);
+    }
     // Everyone else left meanwhile, and the group with them: start it again.
     if (state?.error != null && g.host && !g.started) {
       await host(g.code, g.route!, g.max!, _name);
@@ -130,7 +143,10 @@ class GroupRideController extends Notifier<GroupRide?> {
     _socket?.send(groupStartMessage); // the room sends it back to us too
   }
 
-  Future<void> _connect(GroupRide g, String name) async {
+  /// Into the room at [path] (the code and its query) as [g]; [sendRoute]
+  /// when starting the group.
+  Future<void> _connect(GroupRide g, String name, String path,
+      {bool sendRoute = false}) async {
     leave();
     final url = ref.read(groupRideUrlProvider);
     if (url == null) return;
@@ -139,15 +155,15 @@ class GroupRideController extends Notifier<GroupRide?> {
     state = g;
     final GroupSocket s;
     try {
-      s = await ref.read(groupSocketProvider)(
-          url.resolve(g.host ? '${g.code}?host&max=${g.max}' : g.code));
+      s = await ref.read(groupSocketProvider)(url.resolve(path));
     } catch (_) {
       if (identical(state, g)) {
         state = GroupRide(g.code,
             host: g.host,
             route: g.route,
             max: g.max,
-            error: g.host
+            started: g.started,
+            error: sendRoute
                 ? 'Could not start the group. Check your connection.'
                 : 'Could not join ${g.code}. Check the code: the group may '
                     'have ended, or be full.');
@@ -161,10 +177,14 @@ class GroupRideController extends Notifier<GroupRide?> {
     _socket = s;
     _sub = s.stream.listen(_receive,
         onDone: _lost, onError: (_) => _lost(), cancelOnError: true);
-    if (g.host) s.send(groupRouteMessage(g.route!));
+    if (sendRoute) s.send(groupRouteMessage(g.route!));
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
     state = GroupRide(g.code,
-        host: g.host, route: g.route, max: g.max, connected: true);
+        host: g.host,
+        route: g.route,
+        max: g.max,
+        started: g.started,
+        connected: true);
     _tick(); // say you are here straight away
   }
 
@@ -203,9 +223,11 @@ class GroupRideController extends Notifier<GroupRide?> {
     if (g == null) return;
     if (text == groupStartMessage) return _startCountdown();
     if (readGroupRoute(text) case final hello?) {
-      if (g.route != null) return; // the group's route is set once
-      state = g.copyWith(route: hello.route, max: hello.max);
-      if (hello.started) _go(late: true);
+      // The group's route is set once: a host back after a drop keeps theirs.
+      if (g.route == null) {
+        state = g.copyWith(route: hello.route, max: hello.max);
+      }
+      if (hello.started && !g.started) _go(late: true);
       return;
     }
     final msg = readGroupMessage(text);
