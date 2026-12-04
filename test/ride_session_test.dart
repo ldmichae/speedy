@@ -73,6 +73,14 @@ void main() {
           1500);
     });
 
+    test('easing off past 0 W never makes a later step harder', () {
+      const hard = [PlanStep(10, 300), PlanStep(10, 100), PlanStep(10, 300)];
+      var r = PlanRun('p', hard, 0, 2).nudged(-200);
+      r = PlanRun('p', hard, 0, 12, nudges: r.nudges).nudged(-5);
+      expect(r.targetAt(12), 0);
+      expect(r.targetAt(25), 95); // 300 - 205, not 200
+    });
+
     test('the chart keeps past targets and nudges from when they were made',
         () {
       // Nudged +20 at 5 s into the 150 W step, -200 at 15 s into the 200 W.

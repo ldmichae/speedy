@@ -50,6 +50,15 @@ class PlanRun {
   /// Watts the rider's nudges add now.
   int get offset => offsetAt(elapsed);
 
+  /// [watts] more from now on. The offset moves by exactly what was asked;
+  /// each target is clamped on its own ([targetAt]), so less never turns
+  /// into more on a later step.
+  PlanRun nudged(int watts) => PlanRun(name, steps, origin, elapsed, nudges: [
+        for (final n in nudges)
+          if (n.$1 < elapsed) n,
+        (elapsed, offset + watts),
+      ]);
+
   int offsetAt(num t) {
     var o = 0;
     for (final (at, w) in nudges) {
@@ -450,18 +459,7 @@ class RideSession extends Notifier<RideSessionState> {
     final trainer = ref.read(trainerControllerProvider.notifier);
     final p = _plan;
     if (p != null && !p.free) {
-      // No further than the trainer takes now, so the offset shown is felt.
-      final planned = p.steps.wattsAt(p.elapsed) ?? 0;
-      final o = (p.offset + watts)
-          .clamp(-planned, TrainerSession.maxTargetWatts - planned);
-      if (o == p.offset) return;
-      state = RideSessionState(
-          plan: PlanRun(p.name, p.steps, p.origin, p.elapsed, nudges: [
-            for (final n in p.nudges)
-              if (n.$1 < p.elapsed) n,
-            (p.elapsed, o),
-          ]),
-          route: _route);
+      state = RideSessionState(plan: p.nudged(watts), route: _route);
       return _syncPlan();
     }
     state.road ? trainer.shift(watts.sign) : trainer.adjustTarget(watts);
