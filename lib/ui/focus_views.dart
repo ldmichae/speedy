@@ -52,8 +52,15 @@ class MetricStrip extends StatelessWidget {
       (TileKind.heartRate, 1),
       (TileKind.distance, 1),
     ];
+    // On its own row the ERG tile gets two fifths, not two sixths: on a
+    // 360 px phone that is about 110 px, room for two 48 px stepper buttons.
+    const bigAlone = [
+      (TileKind.powerAvg, 2),
+      (TileKind.ergTarget, 2),
+      (TileKind.time, 1),
+    ];
     return compact
-        ? Column(children: [row(big), const SizedBox(height: gap), row(small)])
+        ? Column(children: [row(bigAlone), const SizedBox(height: gap), row(small)])
         : row([...big, ...small]);
   }
 }

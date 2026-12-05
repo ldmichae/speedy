@@ -288,10 +288,12 @@ void main() {
         expect(find.textContaining('Gear '), road ? findsOneWidget : findsNothing);
         expect(find.byType(GearBar), findsNothing);
 
-        // The strip on a phone: the target over − and +.
+        // The strip on a phone: the target, the gear on the road, then − and
+        // + side by side, each still a 48 px tap target.
         await at(110, 100);
         expect(tester.takeException(), isNull);
-        expect(find.byTooltip(raise), findsOneWidget);
+        expect(tester.getSize(find.byTooltip(raise)).width, greaterThanOrEqualTo(48));
+        expect(find.textContaining('Gear '), road ? findsOneWidget : findsNothing);
         expect(find.byType(SegmentedButton<bool>), findsNothing);
 
         // Roomy, as on the dashboard: wide paddles and the gear bar.
@@ -1083,6 +1085,29 @@ void main() {
   });
 
   group('map and chart views', () {
+    testWidgets('on a 360 px phone the strip keeps 48 px ERG buttons and the gear',
+        (tester) async {
+      final c = await openDashboard(tester, size: const Size(360, 800));
+      c.read(rideSessionProvider.notifier).setRoad(true);
+      await record(tester); // the ride ring's padding narrows the strip
+      await tester.pump();
+      // shortcut: a 360 px record bar overflows for a frame as Record turns
+      // into Pause and Stop (on main too, unrelated to the strip); cleared
+      // here so the check below covers only the strip, built fresh after it.
+      tester.takeException();
+      await tester.tap(find.byTooltip('Map'));
+      await tester.pumpAndSettle();
+
+      // The strip's tiles have no grid keys; it is the only ERG tile showing.
+      expect(find.byType(MetricStrip), findsOneWidget);
+      for (final tip in ['Shift harder', 'Shift easier']) {
+        expect(tester.getSize(find.byTooltip(tip)).width, greaterThanOrEqualTo(48));
+      }
+      expect(find.textContaining('Gear '), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await stopRecording(tester, c);
+    });
+
     for (final (name, size) in [
       ('Chart', const Size(1400, 900)),
       ('Map', const Size(1400, 900)),

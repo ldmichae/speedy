@@ -404,25 +404,33 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
         );
     return Card(
       margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: LayoutBuilder(builder: (context, box) {
-          // The paddles take what the middle can spare beyond 120 px (room
-          // for the mode switch, target and gear bar), so a narrow tile, as
-          // in the Map and Chart views' strip, keeps its middle readable.
-          final side = ((box.maxWidth - 16 - 120) / 2)
-              .clamp(minSide, maxSide)
-              .toDouble();
-          final middle = box.maxWidth - 16 - 2 * side;
+      child: LayoutBuilder(builder: (context, box) {
+        // The paddles take what the middle can spare beyond 120 px (room
+        // for the mode switch, target and gear bar), so a narrow tile, as
+        // in the Map and Chart views' strip, keeps its middle readable.
+        final inner = box.maxWidth - 16;
+        final side =
+            ((inner - 16 - 120) / 2).clamp(minSide, maxSide).toDouble();
+        final middle = inner - 16 - 2 * side;
 
-          if (middle < 64) {
-            // No room beside the paddles (the strip on a phone): the target
-            // over − and +. The ERG/Road switch and step size stay on the
-            // dashboard's roomier tile.
-            return Column(
+        if (middle < 64) {
+          // No room beside the paddles (the strip on a phone): the target,
+          // the gear on the road, then − and + side by side at the tap
+          // minimum, with tighter padding so 108 px holds both. The
+          // ERG/Road switch and step size stay on the dashboard's tile.
+          return Padding(
+            padding: const EdgeInsets.all(4),
+            child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(child: readout),
+                  if (grade != null)
+                    SizedBox(
+                      height: 16,
+                      child: FittedBox(
+                          child: Text('Gear $gear',
+                              style: theme.textTheme.labelLarge)),
+                    ),
                   const SizedBox(height: 4),
                   SizedBox(
                     height: minSide,
@@ -430,16 +438,19 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Expanded(child: bigButton(-step)),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 4),
                           Expanded(child: bigButton(step)),
                         ]),
                   ),
-                ]);
-          }
+                ]),
+          );
+        }
 
-          // The stepper, scaled: − and + run the tile's full height either
-          // side of the target.
-          return Row(
+        // The stepper, scaled: − and + run the tile's full height either
+        // side of the target.
+        return Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(width: side, child: bigButton(-step)),
@@ -453,9 +464,9 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
                 ),
                 const SizedBox(width: 8),
                 SizedBox(width: side, child: bigButton(step)),
-              ]);
-        }),
-      ),
+              ]),
+        );
+      }),
     );
   }
 }
