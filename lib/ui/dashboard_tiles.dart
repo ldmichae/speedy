@@ -309,7 +309,9 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
     final gear = ref.watch(trainerControllerProvider.select((s) => s.gear));
     final theme = Theme.of(context);
 
+    // Paddles never narrower than a tap target, never wider than they help.
     final touch = isTouchUi(context);
+    final minSide = touch ? 48.0 : 40.0, maxSide = touch ? 72.0 : 56.0;
     final planText = lock == TargetLock.plan
         ? (plan!.free
             ? 'Free step: ride on gears'
@@ -323,17 +325,24 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodyMedium)
         : const _ModeSwitch();
-    final Widget stepOrGear = grade != null
+    // The gear bar only where there is room for it beside its label; the
+    // label alone otherwise.
+    Widget stepOrGear({required bool bar}) => grade != null
         ? Tooltip(
             message: 'Virtual gear: arrow up/down, or Zwift shifters '
                 '(connect them where you connect the trainer).',
             child: SizedBox(
                 height: 32,
-                child: Row(children: [
-                  Text('Gear $gear', style: theme.textTheme.labelLarge),
-                  const SizedBox(width: 8),
-                  Expanded(child: GearBar(gear: gear)),
-                ])),
+                child: bar
+                    ? Row(children: [
+                        Text('Gear $gear', style: theme.textTheme.labelLarge),
+                        const SizedBox(width: 8),
+                        Expanded(child: GearBar(gear: gear)),
+                      ])
+                    : FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('Gear $gear',
+                            style: theme.textTheme.labelLarge))),
           )
         : Tooltip(
             message: 'Change the step size',
@@ -384,7 +393,7 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
           child: FilledButton.tonal(
             style: FilledButton.styleFrom(
               padding: EdgeInsets.zero,
-              minimumSize: Size.square(touch ? 56 : 40),
+              minimumSize: Size.square(minSide),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16)),
             ),
@@ -393,27 +402,59 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
             child: Icon(delta > 0 ? Icons.add : Icons.remove, size: 28),
           ),
         );
-    final side = touch ? 72.0 : 56.0;
-
-    // The stepper, scaled: − and + run the tile's full height either side of
-    // the target.
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(8),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(width: side, child: bigButton(-step)),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(children: [
-              SizedBox(height: 24, child: Center(child: modeOrPlan)),
-              Expanded(child: readout),
-              stepOrGear,
-            ]),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(width: side, child: bigButton(step)),
-        ]),
+        child: LayoutBuilder(builder: (context, box) {
+          // The paddles take what the middle can spare beyond 120 px (room
+          // for the mode switch, target and gear bar), so a narrow tile, as
+          // in the Map and Chart views' strip, keeps its middle readable.
+          final side = ((box.maxWidth - 16 - 120) / 2)
+              .clamp(minSide, maxSide)
+              .toDouble();
+          final middle = box.maxWidth - 16 - 2 * side;
+
+          if (middle < 64) {
+            // No room beside the paddles (the strip on a phone): the target
+            // over − and +. The ERG/Road switch and step size stay on the
+            // dashboard's roomier tile.
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: readout),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    height: minSide,
+                    child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: bigButton(-step)),
+                          const SizedBox(width: 8),
+                          Expanded(child: bigButton(step)),
+                        ]),
+                  ),
+                ]);
+          }
+
+          // The stepper, scaled: − and + run the tile's full height either
+          // side of the target.
+          return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(width: side, child: bigButton(-step)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(children: [
+                    SizedBox(height: 24, child: Center(child: modeOrPlan)),
+                    Expanded(child: readout),
+                    stepOrGear(bar: middle >= 120),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(width: side, child: bigButton(step)),
+              ]);
+        }),
       ),
     );
   }
