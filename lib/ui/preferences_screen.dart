@@ -130,6 +130,10 @@ class PreferencesScreen extends ConsumerWidget {
       ),
     );
 
+    // Units sit just above the profile whose fields they set.
+    final settings = [appearance, training, units, profile, recording, if (strava != null) strava];
+    final about = [updatesSection, supportSection, creditsSection, developer];
+
     Widget stack(List<Widget> sections) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -150,14 +154,15 @@ class PreferencesScreen extends ConsumerWidget {
                 padding: const EdgeInsets.all(16),
                 children: [
                   if (wide)
-                    // Short settings on the left, the longer profile form on the right.
+                    // Your settings on the left, the app itself on the right:
+                    // split by meaning, and about even in height.
                     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Expanded(child: stack([appearance, recording, training, if (strava != null) strava, updatesSection, supportSection, creditsSection, developer])),
+                      Expanded(child: stack(settings)),
                       const SizedBox(width: 24),
-                      Expanded(child: stack([units, profile])),
+                      Expanded(child: stack(about)),
                     ])
                   else
-                    stack([appearance, recording, training, if (strava != null) strava, units, profile, updatesSection, supportSection, creditsSection, developer]),
+                    stack([...settings, ...about]),
                 ],
               ),
             ),
@@ -191,7 +196,10 @@ class _FtpFieldState extends ConsumerState<_FtpField> {
     final (lo, hi) = FtpController.range;
     final v = int.tryParse(_c.text);
     final ok = v != null && v >= lo && v <= hi;
-    return TextField(
+    // A three-digit number: about as wide as one profile field, not the card.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 200),
+      child: TextField(
       key: const Key('ftp'),
       controller: _c,
       keyboardType: TextInputType.number,
@@ -207,6 +215,7 @@ class _FtpFieldState extends ConsumerState<_FtpField> {
             .set(v != null && v >= lo && v <= hi ? v : null);
         setState(() {});
       },
+      ),
     );
   }
 }

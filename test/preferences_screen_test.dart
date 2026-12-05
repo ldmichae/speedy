@@ -30,6 +30,8 @@ void main() {
     final container = await openPreferences(tester);
     expect(container.read(rideFormatProvider), RideFormat.fit);
 
+    await tester.ensureVisible(find.text('CSV'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('CSV'));
     await tester.pumpAndSettle();
 
