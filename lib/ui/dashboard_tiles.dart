@@ -309,9 +309,69 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
     final gear = ref.watch(trainerControllerProvider.select((s) => s.gear));
     final theme = Theme.of(context);
 
-    // On the road (or a plan's free step) the buttons shift gears; under a
-    // plan they move every step left, which the label keeps saying.
-    Widget button(int delta) => Tooltip(
+    final touch = isTouchUi(context);
+    final planText = lock == TargetLock.plan
+        ? (plan!.free
+            ? 'Free step: ride on gears'
+            : offset == 0
+                ? 'Target set by plan'
+                : 'Plan ${offset > 0 ? '+' : '−'}${offset.abs()} W on all steps')
+        : null;
+    final Widget modeOrPlan = planText != null
+        ? Text(planText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium)
+        : const _ModeSwitch();
+    final Widget stepOrGear = grade != null
+        ? Tooltip(
+            message: 'Virtual gear: arrow up/down, or Zwift shifters '
+                '(connect them where you connect the trainer).',
+            child: SizedBox(
+                height: 32,
+                child: Row(children: [
+                  Text('Gear $gear', style: theme.textTheme.labelLarge),
+                  const SizedBox(width: 8),
+                  Expanded(child: GearBar(gear: gear)),
+                ])),
+          )
+        : Tooltip(
+            message: 'Change the step size',
+            child: TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: following
+                  ? null
+                  : () => ref.read(ergStepProvider.notifier).state =
+                      ergSteps[(ergSteps.indexOf(step) + 1) % ergSteps.length],
+              child: Text('±$step W'),
+            ),
+          );
+    // The target (or the road's grade) as a tile number: it grows with the
+    // tile like every other metric.
+    final readout = FittedBox(
+      fit: BoxFit.contain,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text(grade != null ? grade.toStringAsFixed(1) : '$target',
+              style: metricNumberStyle.copyWith(
+                  color: theme.colorScheme.primary)),
+          const SizedBox(width: 6),
+          Text(grade != null ? '%' : 'W',
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(color: theme.colorScheme.primary)),
+        ],
+      ),
+    );
+    // A stepper button as big as the space it is given: the bigger the
+    // tile, the easier it is to hit mid-effort. On the road (or a plan's
+    // free step) it shifts gears; under a plan it moves every step left.
+    Widget bigButton(int delta) => Tooltip(
           message: grade != null
               ? (delta > 0 ? 'Shift harder' : 'Shift easier')
               : lock == TargetLock.plan
@@ -321,82 +381,38 @@ class _ErgTileState extends ConsumerState<_ErgTile> {
                   : (delta > 0
                       ? 'Raise target by $delta W'
                       : 'Lower target by ${-delta} W'),
-          child: IconButton.filledTonal(
-            style: IconButton.styleFrom(
-                minimumSize: Size.square(isTouchUi(context) ? 56 : 40)),
-            icon: Icon(delta > 0 ? Icons.add : Icons.remove),
+          child: FilledButton.tonal(
+            style: FilledButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: Size.square(touch ? 56 : 40),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
+            ),
             onPressed: () =>
                 ref.read(rideSessionProvider.notifier).nudge(delta),
+            child: Icon(delta > 0 ? Icons.add : Icons.remove, size: 28),
           ),
         );
+    final side = touch ? 72.0 : 56.0;
 
+    // The stepper, scaled: − and + run the tile's full height either side of
+    // the target.
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(children: [
-          button(-step),
+        padding: const EdgeInsets.all(8),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(width: side, child: bigButton(-step)),
+          const SizedBox(width: 8),
           Expanded(
-            child:
-                Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              if (lock == TargetLock.plan)
-                Text(
-                    plan!.free
-                        ? 'Free step: ride on gears'
-                        : offset == 0
-                            ? 'Target set by plan'
-                            : 'Plan ${offset > 0 ? '+' : '−'}${offset.abs()} W'
-                                ' on all steps',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium)
-              else
-                const _ModeSwitch(),
-              Flexible(
-                child: FittedBox(
-                  child: Text(
-                      grade != null
-                          ? '${grade.toStringAsFixed(1)}%'
-                          : '$target W',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        color: theme.colorScheme.primary,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      )),
-                ),
-              ),
-              if (grade != null)
-                Tooltip(
-                  message: 'Virtual gear: arrow up/down, or Zwift shifters '
-                      '(connect them where you connect the trainer).',
-                  child: SizedBox(
-                      height: 32,
-                      child: Row(children: [
-                        Text('Gear $gear', style: theme.textTheme.labelLarge),
-                        const SizedBox(width: 8),
-                        Expanded(child: GearBar(gear: gear)),
-                      ])),
-                )
-              else
-                Tooltip(
-                  message: 'Change the step size',
-                  child: TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: following
-                        ? null
-                        : () => ref.read(ergStepProvider.notifier).state =
-                            ergSteps[(ergSteps.indexOf(step) + 1) %
-                                ergSteps.length],
-                    child: Text('±$step W'),
-                  ),
-                ),
+            child: Column(children: [
+              SizedBox(height: 24, child: Center(child: modeOrPlan)),
+              Expanded(child: readout),
+              stepOrGear,
             ]),
           ),
-          button(step),
+          const SizedBox(width: 8),
+          SizedBox(width: side, child: bigButton(step)),
         ]),
       ),
     );

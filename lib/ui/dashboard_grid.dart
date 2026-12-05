@@ -10,6 +10,10 @@ import 'dashboard_tiles.dart';
 import 'recorder_controller.dart';
 
 const _rowHeight = 100.0;
+
+/// Tallest a row grows when filling the window: past this, a big monitor
+/// would give a few giant tiles rather than more readable ones.
+const _maxRowHeight = 240.0;
 const _gap = 12.0;
 const _sideGap = 16.0;
 
@@ -22,12 +26,18 @@ const _sideGap = 16.0;
 /// the next open slots. The arrangement updates live while dragging, so the
 /// drop lands as previewed.
 class DashboardGrid extends ConsumerStatefulWidget {
-  const DashboardGrid({super.key, required this.editing, required this.compact});
+  const DashboardGrid(
+      {super.key, required this.editing, required this.compact, this.fillHeight});
 
   final bool editing;
 
   /// Narrow window: the two sides stack instead of sitting side by side.
   final bool compact;
+
+  /// Height to fill: rows grow (from 100 up to 240 px) so the tiles, and the
+  /// numbers sized by them, use the window instead of leaving it blank.
+  /// Ignored while editing, where dragging works on the fixed rows.
+  final double? fillHeight;
 
   @override
   ConsumerState<DashboardGrid> createState() => _DashboardGridState();
@@ -85,7 +95,34 @@ class _DashboardGridState extends ConsumerState<DashboardGrid> {
     final recording = ref.watch(
         recorderProvider.select((r) => r.status != RecStatus.idle));
 
-    Widget side(Side s) => _buildSide(s, layout, recording);
+    // Rows a side takes up; a side waiting for a ride shows its hint.
+    int rowsOf(Side s) {
+      final shown = [
+        for (final e in _tilesFor(s, layout))
+          if (_visible(e.$2, recording)) e.$2
+      ];
+      if (shown.isEmpty) {
+        return layout.side(s).isEmpty ? 0 : (widget.compact ? 1 : 2);
+      }
+      return placeTiles(shown).map((p) => p.row + p.rows).reduce(math.max);
+    }
+
+    var rowHeight = _rowHeight;
+    final fill = widget.fillHeight;
+    if (fill != null && !widget.editing) {
+      final l = rowsOf(Side.left), r = rowsOf(Side.right);
+      double gaps(int n) => n > 0 ? (n - 1) * _gap : 0;
+      final rows = widget.compact ? l + r : math.max(l, r);
+      final fixed = widget.compact
+          ? gaps(l) + gaps(r) + (layout.right.isNotEmpty ? _sideGap : 0)
+          : gaps(rows);
+      if (rows > 0) {
+        rowHeight =
+            ((fill - fixed) / rows).clamp(_rowHeight, _maxRowHeight).toDouble();
+      }
+    }
+
+    Widget side(Side s) => _buildSide(s, layout, recording, rowHeight);
     final left = side(Side.left), right = side(Side.right);
 
     final sides = widget.compact
@@ -122,7 +159,8 @@ class _DashboardGridState extends ConsumerState<DashboardGrid> {
       widget.editing || recording || !t.kind.rideOnly;
 
 
-  Widget _buildSide(Side side, DashboardLayout layout, bool recording) {
+  Widget _buildSide(Side side, DashboardLayout layout, bool recording,
+      double rowHeight) {
     final editing = widget.editing;
     final shown = [
       for (final e in _tilesFor(side, layout))
@@ -132,9 +170,9 @@ class _DashboardGridState extends ConsumerState<DashboardGrid> {
     return LayoutBuilder(builder: (context, box) {
       final cell = (box.maxWidth - _gap * (sideColumns - 1)) / sideColumns;
       double x(int col) => col * (cell + _gap);
-      double y(int row) => row * (_rowHeight + _gap);
+      double y(int row) => row * (rowHeight + _gap);
       double w(int span) => span * cell + (span - 1) * _gap;
-      double h(int rows) => rows * _rowHeight + (rows - 1) * _gap;
+      double h(int rows) => rows * rowHeight + (rows - 1) * _gap;
 
       final placements = placeTiles([for (final (_, t) in shown) t]);
       final usedRows = placements.isEmpty
@@ -149,9 +187,9 @@ class _DashboardGridState extends ConsumerState<DashboardGrid> {
         content = SizedBox(
           key: _keys[side],
           height: editing
-              ? 2 * _rowHeight
+              ? 2 * rowHeight
               : waitingForRide
-                  ? (widget.compact ? _rowHeight : 2 * _rowHeight + _gap)
+                  ? (widget.compact ? rowHeight : 2 * rowHeight + _gap)
                   : 0,
           child: editing
               ? const Center(child: Text('Drop tiles here'))
@@ -163,7 +201,7 @@ class _DashboardGridState extends ConsumerState<DashboardGrid> {
         content = SizedBox(
           key: _keys[side],
           // While editing there is an extra row below to drop a tile last.
-          height: h(usedRows) + (editing ? _rowHeight + _gap : 0),
+          height: h(usedRows) + (editing ? rowHeight + _gap : 0),
           child: Stack(children: [
             for (final (n, p) in placements.indexed)
               AnimatedPositioned(

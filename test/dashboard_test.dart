@@ -261,8 +261,12 @@ void main() {
         (tester) async {
       final c = await openDashboard(tester);
 
-      expect(tester.getSize(tile(TileKind.ergTarget)).height, lessThan(110));
-      expect(find.descendant(of: tile(TileKind.ergTarget), matching: find.text('100 W')),
+      // One row, like a single metric; the power tile above is two.
+      expect(tester.getSize(tile(TileKind.ergTarget)).height,
+          tester.getSize(tile(TileKind.cadence)).height);
+      expect(tester.getSize(tile(TileKind.ergTarget)).height,
+          lessThan(tester.getSize(tile(TileKind.powerAvg)).height / 2));
+      expect(find.descendant(of: tile(TileKind.ergTarget), matching: find.text('100')),
           findsOneWidget);
 
       await tester.tap(find.text('±5 W'));
@@ -270,7 +274,7 @@ void main() {
       await tester.tap(find.byTooltip('Lower target by 10 W'));
       await tester.pump();
       expect(targetOf(c), 90);
-      expect(find.descendant(of: tile(TileKind.ergTarget), matching: find.text('90 W')),
+      expect(find.descendant(of: tile(TileKind.ergTarget), matching: find.text('90')),
           findsOneWidget);
 
       await tester.tap(find.text('±10 W'));
@@ -618,6 +622,20 @@ void main() {
       expect(cadence.bottom, closeTo(distance.bottom, 0.5));
       expect(tester.takeException(), isNull);
       await stopRecording(tester, c);
+    });
+
+    testWidgets('tiles grow to fill the window, up to 240 px rows; the header stays put',
+        (tester) async {
+      await openDashboard(tester, size: const Size(1440, 900));
+      // Fills: the lowest tile ends at the page's 16 px padding (inside the
+      // ride ring's 1.5 px border).
+      expect(rect(tester, TileKind.time).bottom, closeTo(900 - 16, 2));
+      expect(rect(tester, TileKind.cadence).height, greaterThan(150));
+
+      // A tall window stops at the cap rather than giving giant tiles.
+      await openDashboard(tester, size: const Size(1440, 2400));
+      expect(rect(tester, TileKind.cadence).height, 240);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('each side has its own three columns', (tester) async {
