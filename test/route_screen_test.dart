@@ -90,6 +90,41 @@ void main() {
     expect(find.text('2'), findsOneWidget); // second marker
   });
 
+  testWidgets('the zoom buttons zoom by a step, stop at the limit, add no point',
+      (t) async {
+    t.view.physicalSize = const Size(500, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        tileProviderProvider.overrideWithValue(_Blank()),
+        routeSnapperProvider.overrideWithValue(_Straight()),
+      ],
+      child: const MaterialApp(home: RouteEditor()),
+    ));
+    double zoom() => MapCamera.of(t.element(find.byType(MarkerLayer))).zoom;
+    IconButton out() => t.widget<IconButton>(find.ancestor(
+        of: find.byIcon(Icons.remove), matching: find.byType(IconButton)));
+    expect(zoom(), 4); // no saved routes: the wide view
+
+    await t.tap(find.byTooltip('Zoom in'));
+    await t.pump();
+    expect(zoom(), 5);
+
+    await t.tap(find.byTooltip('Zoom out'));
+    await t.pump();
+    await t.tap(find.byTooltip('Zoom out'));
+    await t.pump();
+    expect(zoom(), minMapZoom);
+    expect(out().onPressed, isNull); // nothing further out to go
+
+    // A press on a button is not a tap on the map.
+    expect(find.text('1'), findsNothing);
+    expect(
+        t.widget<TextButton>(find.widgetWithText(TextButton, 'Save')).onPressed,
+        isNull);
+  });
+
   testWidgets('the tile shows the dot moving along the route, then finished',
       (t) async {
     await t.pumpWidget(app(const RouteMapTile()));

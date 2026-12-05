@@ -100,6 +100,7 @@ class _TourSplitScreenState extends ConsumerState<TourSplitScreen> {
                     child: const Icon(Icons.flag, color: Colors.red, size: 20),
                   ),
               ]),
+              const MapZoomButtons(),
             ],
           ),
         ),
