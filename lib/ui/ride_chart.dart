@@ -437,7 +437,7 @@ class _RideChartPainter extends CustomPainter {
   void _text(Canvas canvas, String text, Offset at,
       {_Align align = _Align.left, double dy = 0}) {
     final tp = TextPainter(
-      text: TextSpan(text: text, style: TextStyle(color: textColor, fontSize: 11)),
+      text: TextSpan(text: text, style: TextStyle(color: textColor, fontSize: 12)),
       textDirection: TextDirection.ltr,
     )..layout();
     final dx = switch (align) {

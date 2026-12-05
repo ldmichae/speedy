@@ -19,6 +19,16 @@ void main() {
     expect(primaries, hasLength(AppPalette.values.length));
   });
 
+  test('every text role uses tabular figures, in both brightnesses', () {
+    for (final t in [AppPalette.teal.theme, AppPalette.teal.lightTheme]) {
+      final tt = t.textTheme;
+      for (final s in [tt.displayLarge, tt.titleMedium, tt.bodySmall, tt.labelSmall]) {
+        expect(s?.fontFeatures, contains(const FontFeature.tabularFigures()));
+        expect(s?.color, isNotNull); // theme colours survive the copy
+      }
+    }
+  });
+
   testWidgets('picking a colour changes the theme and is saved', (tester) async {
     final container = ProviderContainer(overrides: [await storedPrefs()]);
     addTearDown(container.dispose);

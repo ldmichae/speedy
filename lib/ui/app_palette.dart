@@ -44,7 +44,7 @@ enum AppPalette {
                   strokeAlign: BorderSide.strokeAlignOutside)
               : null),
     );
-    return ThemeData(
+    final t = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       filledButtonTheme: FilledButtonThemeData(style: style),
@@ -53,7 +53,33 @@ enum AppPalette {
       elevatedButtonTheme: ElevatedButtonThemeData(style: style),
       iconButtonTheme: IconButtonThemeData(style: style),
     );
+    return t.copyWith(textTheme: _tabular(t.textTheme));
   }
+}
+
+/// Numbers update in place all over the app (gaps, watts, distance to go,
+/// timers), so every text role gets tabular figures: digits keep one width
+/// and don't jitter as values change.
+TextTheme _tabular(TextTheme t) {
+  TextStyle? s(TextStyle? x) =>
+      x?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+  return t.copyWith(
+    displayLarge: s(t.displayLarge),
+    displayMedium: s(t.displayMedium),
+    displaySmall: s(t.displaySmall),
+    headlineLarge: s(t.headlineLarge),
+    headlineMedium: s(t.headlineMedium),
+    headlineSmall: s(t.headlineSmall),
+    titleLarge: s(t.titleLarge),
+    titleMedium: s(t.titleMedium),
+    titleSmall: s(t.titleSmall),
+    bodyLarge: s(t.bodyLarge),
+    bodyMedium: s(t.bodyMedium),
+    bodySmall: s(t.bodySmall),
+    labelLarge: s(t.labelLarge),
+    labelMedium: s(t.labelMedium),
+    labelSmall: s(t.labelSmall),
+  );
 }
 
 /// Dark by default (the look so far); System or Light for a bright room.
