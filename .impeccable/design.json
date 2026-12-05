@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-05T00:00:00Z",
+  "title": "Design System: Speedy",
+  "extensions": {
+    "colorMeta": {
+      "seed-teal": { "role": "primary", "displayName": "Pain Cave Teal", "canonical": "#1FB5A0", "tonalRamp": ["#00201B", "#003730", "#005046", "#016B5D", "#1FB5A0", "#83D5C5", "#9FF2E1", "#E6FFF8"] },
+      "primary-dark": { "role": "primary", "displayName": "Pain Cave Mint (dark primary)" },
+      "primary-container-dark": { "role": "primary", "displayName": "On-Target Teal (dark container)" },
+      "tertiary-dark": { "role": "tertiary", "displayName": "Controller Slate Blue", "tonalRamp": ["#001E30", "#133348", "#2B4A5F", "#446279", "#5D7B93", "#ACCAE5", "#CBE6FF", "#E8F2FF"] },
+      "surface-dark": { "role": "neutral", "displayName": "Cave Floor", "tonalRamp": ["#090F0E", "#0E1513", "#171D1B", "#1B2120", "#252B2A", "#303634", "#DEE4E1", "#F5FBF8"] },
+      "surface-container-low-dark": { "role": "neutral", "displayName": "Tile Stone" },
+      "on-surface-dark": { "role": "neutral", "displayName": "Chalk" },
+      "on-surface-variant-dark": { "role": "neutral", "displayName": "Dust" },
+      "outline-variant-dark": { "role": "neutral", "displayName": "Seam" },
+      "warn-bg-dark": { "role": "status", "displayName": "Off-Target Amber (dark bg)", "tonalRamp": ["#241A00", "#3D2F00", "#4A3B00", "#6B5600", "#A38400", "#FFD866", "#FFE9A8", "#FFF8E6"] },
+      "data-target-amber": { "role": "data", "displayName": "ERG Target Amber" },
+      "data-power-blue": { "role": "data", "displayName": "Power Blue" },
+      "data-power-smoothed-indigo": { "role": "data", "displayName": "3s Power Indigo" },
+      "data-cadence-green": { "role": "data", "displayName": "Cadence Green" },
+      "data-speed-violet": { "role": "data", "displayName": "Speed Violet" },
+      "data-heart-red": { "role": "data", "displayName": "Heart Rate Red" },
+      "rider-you-blue": { "role": "data", "displayName": "You" }
+    },
+    "typographyMeta": {
+      "metric": { "displayName": "Metric", "purpose": "Every live number; scaled to fill its tile, tabular figures." },
+      "title-large": { "displayName": "Title Large", "purpose": "Secondary readings inside tiles, such as the ERG target." },
+      "title-medium": { "displayName": "Title Medium", "purpose": "Units beside a metric, section heads." },
+      "body": { "displayName": "Body", "purpose": "Tile labels and list text." },
+      "body-small": { "displayName": "Body Small", "purpose": "Overlay standings and captions." },
+      "label": { "displayName": "Label", "purpose": "Buttons, chips, gear readout." }
+    },
+    "shadows": [
+      { "name": "map-marker", "value": "0 0 4px rgba(0,0,0,0.45)", "purpose": "Lifts the rider dot off the map tiles. The only shadow in the app." }
+    ],
+    "motion": [],
+    "breakpoints": [
+      { "name": "dock", "value": "720px" },
+      { "name": "wide", "value": "1000px" },
+      { "name": "content-max", "value": "1400px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Metric Tile",
+      "kind": "card",
+      "refersTo": "metric-tile",
+      "description": "The signature tile: label on top, a tabular number with its unit on a shared baseline, scaled to fill.",
+      "html": "<div class=\"ds-metric\"><div class=\"ds-metric-label\">Power</div><div class=\"ds-metric-row\"><span class=\"ds-metric-value\">247</span><span class=\"ds-metric-unit\">W</span></div></div>",
+      "css": ".ds-metric { background: #171D1B; color: #DEE4E1; border-radius: 12px; padding: 12px; width: 220px; font-family: system-ui, Roboto, 'Segoe UI', sans-serif; } .ds-metric-label { font-size: 14px; line-height: 20px; margin-bottom: 4px; } .ds-metric-row { display: flex; align-items: baseline; gap: 6px; } .ds-metric-value { font-size: 72px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; } .ds-metric-unit { font-size: 16px; font-weight: 500; }"
+    },
+    {
+      "name": "Target Status Chip",
+      "kind": "chip",
+      "refersTo": "status-off-target",
+      "description": "Pill under a power reading; amber pair when off target, always with arrow and signed difference.",
+      "html": "<span class=\"ds-status ds-status-on\">✓ On target</span> <span class=\"ds-status ds-status-off\">▲ +18 W</span>",
+      "css": ".ds-status { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 4px 12px; font: 500 14px/20px system-ui, Roboto, 'Segoe UI', sans-serif; } .ds-status-on { background: #005046; color: #9FF2E1; } .ds-status-off { background: #4A3B00; color: #FFD866; }"
+    },
+    {
+      "name": "Filled Button",
+      "kind": "button",
+      "refersTo": "button-touch",
+      "description": "Stock Material 3 filled button with the app's stronger hover/pressed tint and 3px focus ring.",
+      "html": "<button class=\"ds-btn-filled\">Start ride</button>",
+      "css": ".ds-btn-filled { position: relative; min-height: 48px; padding: 0 24px; border: none; border-radius: 999px; background: #83D5C5; color: #003730; font: 500 14px/20px system-ui, Roboto, 'Segoe UI', sans-serif; cursor: pointer; } .ds-btn-filled:hover { box-shadow: inset 0 0 0 999px rgba(222,228,225,0.16); } .ds-btn-filled:active { box-shadow: inset 0 0 0 999px rgba(222,228,225,0.24); } .ds-btn-filled:focus-visible { outline: 3px solid #DEE4E1; outline-offset: 0; box-shadow: inset 0 0 0 999px rgba(222,228,225,0.24); }"
+    },
+    {
+      "name": "Outlined Button",
+      "kind": "button",
+      "refersTo": "button-touch",
+      "description": "Stock Material 3 outlined button with the same stronger tints and focus ring.",
+      "html": "<button class=\"ds-btn-outlined\">Pause</button>",
+      "css": ".ds-btn-outlined { min-height: 48px; padding: 0 24px; border: 1px solid #899390; border-radius: 999px; background: transparent; color: #83D5C5; font: 500 14px/20px system-ui, Roboto, 'Segoe UI', sans-serif; cursor: pointer; } .ds-btn-outlined:hover { background: rgba(222,228,225,0.16); } .ds-btn-outlined:active { background: rgba(222,228,225,0.24); } .ds-btn-outlined:focus-visible { outline: 3px solid #DEE4E1; background: rgba(222,228,225,0.24); }"
+    },
+    {
+      "name": "Overlay Standings Panel",
+      "kind": "custom",
+      "refersTo": "overlay-panel",
+      "description": "Translucent surface panel floating over the map or 3D world; group standings.",
+      "html": "<div class=\"ds-overlay\"><div class=\"ds-overlay-row\"><span>1</span><i style=\"background:#DC2626\"></i><span>Alex</span><b>4.2 km</b></div><div class=\"ds-overlay-row\"><span>2</span><i style=\"background:#2563EB\"></i><span>You</span><b>4.0 km</b></div></div>",
+      "css": ".ds-overlay { display: inline-block; background: rgba(14,21,19,0.9); color: #DEE4E1; border-radius: 12px; padding: 6px 10px; font: 400 12px/16px system-ui, Roboto, 'Segoe UI', sans-serif; } .ds-overlay-row { display: flex; align-items: center; gap: 6px; } .ds-overlay-row span:first-child { width: 18px; } .ds-overlay-row i { width: 10px; height: 10px; border-radius: 999px; } .ds-overlay-row b { margin-left: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Ride Controls Ring",
+      "kind": "custom",
+      "refersTo": "ride-controls-badge",
+      "description": "The panel a game controller drives: 3px tertiary ring with a pill badge on its top edge.",
+      "html": "<div class=\"ds-ring\"><span class=\"ds-ring-badge\">🎮 Ride controls</span><div class=\"ds-ring-body\">Dashboard</div></div>",
+      "css": ".ds-ring { position: relative; border: 3px solid #ACCAE5; border-radius: 20px; padding: 12px; width: 260px; color: #DEE4E1; font: 400 14px/20px system-ui, Roboto, 'Segoe UI', sans-serif; } .ds-ring-badge { position: absolute; top: -12px; right: 24px; background: #ACCAE5; color: #133348; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 500; } .ds-ring-body { background: #171D1B; border-radius: 12px; padding: 24px; }"
+    },
+    {
+      "name": "Dock",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "Left rail at 720px and wider; icons only (72px) or with labels (208px).",
+      "html": "<nav class=\"ds-dock\"><a class=\"ds-dock-item is-active\">Ride</a><a class=\"ds-dock-item\">History</a><a class=\"ds-dock-item\">Plans</a></nav>",
+      "css": ".ds-dock { display: flex; flex-direction: column; gap: 4px; width: 208px; padding: 12px; background: #0E1513; font: 500 14px/20px system-ui, Roboto, 'Segoe UI', sans-serif; } .ds-dock-item { padding: 12px 16px; border-radius: 999px; color: #BEC9C5; cursor: pointer; } .ds-dock-item:hover { background: rgba(222,228,225,0.16); } .ds-dock-item.is-active { background: #005046; color: #9FF2E1; } .ds-dock-item:focus-visible { outline: 3px solid #DEE4E1; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Pain Cave Console",
+    "overview": "A dark room, a trainer, and one bright screen within reach. Everything here serves a rider whose heart rate is high and whose eyes are on the numbers: power, cadence and speed are the loudest things on screen, and the chrome around them recedes. The console is dark by default (Light and System are a choice in Preferences), and the rider tints it with one accent from a short list of seeds.\n\nThe visual layer today is stock Material 3, derived from a single seed colour with ColorScheme.fromSeed, on the platform's system font. Treat that as the current state, not a finished identity: an identity pass may replace the surface look, the type, and the data colours. What it must keep is the behaviour that makes the console usable mid-effort: big tabular numbers that fill their tile, controls large enough to hit when tired, a focus ring you can find from the bike with a controller, and status that never relies on colour alone.\n\nDensity follows the screen. Wide windows put the dashboard beside a map or the 3D world; narrow and portrait windows stack. The rider arranges the tiles; defaults should already be good.",
+    "keyCharacteristics": [
+      "Dark-first, one rider-chosen accent, Material 3 tonal roles throughout.",
+      "Numbers are the hero: tabular figures, scaled to fill their tile.",
+      "Touch-sized controls (48px) on phones and tablets; a slimmer bar on desktop.",
+      "Overlays on maps and the 3D world float as translucent surface pills and panels.",
+      "Visual identity is provisional; behaviour and legibility rules are not."
+    ],
+    "rules": [
+      { "name": "The Colour Is Never Alone Rule", "body": "Status carries an arrow, a sign, or a word as well as a colour. \"Off target\" is amber and also says which way and by how much.", "section": "colors" },
+      { "name": "The One Seed Rule", "body": "Interface colour comes from Material roles derived from the rider's seed. Don't add hand-picked interface hex values; the only fixed values are the status amber pair and the data and rider colours.", "section": "colors" },
+      { "name": "The Steady Digits Rule", "body": "Any number that updates live uses tabular figures, so digits don't jitter as values change.", "section": "typography" },
+      { "name": "The Fill The Box Rule", "body": "A metric's size comes from its tile. Don't hard-code a bigger font to make a number stand out; give its tile more room.", "section": "typography" }
+    ],
+    "dos": [
+      "Do take every interface colour from the Material role derived from the rider's seed (primary, primaryContainer, surface, onSurfaceVariant, outlineVariant).",
+      "Do use tabular figures for every live number, and let the tile size the number.",
+      "Do give every control on a touch UI at least 48px, and keep the 3px on-surface focus ring.",
+      "Do pair every status colour with an arrow, sign, or word.",
+      "Do float overlays on maps and the 3D world as 90%-opacity surface panels (12px) or pills.",
+      "Do check new screens in both dark and light themes."
+    ],
+    "donts": [
+      "Don't add hand-picked interface hex values; the only fixed colours are the amber status pair and the data and rider colours.",
+      "Don't reuse a data or rider colour for interface meaning (a blue button is not \"power\").",
+      "Don't fall back to Material's faint default hover and focus tints on buttons.",
+      "Don't use a fixed font size to emphasise a metric; resize its tile.",
+      "Don't treat the stock Material look as the finished identity; it is a placeholder an identity pass may replace."
+    ]
+  }
+}
