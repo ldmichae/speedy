@@ -813,9 +813,10 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
                 top: pad,
                 right: pad,
                 width: box.maxWidth * 0.4,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: DecoratedBox(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                  DecoratedBox(
                     decoration: BoxDecoration(
                       color: surface.withValues(alpha: 0.9),
                       borderRadius: BorderRadius.circular(999),
@@ -830,7 +831,9 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
                           overflow: TextOverflow.ellipsis),
                     ),
                   ),
-                ),
+                  const SizedBox(height: 8),
+                  const GroupStandings(),
+                ]),
               ),
             if (profile != null)
               Positioned(

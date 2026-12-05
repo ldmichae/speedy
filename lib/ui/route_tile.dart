@@ -10,6 +10,7 @@ import 'compete_screen.dart';
 import 'elevation_chart.dart';
 import 'course_riders.dart';
 import 'group_ride_controller.dart';
+import 'group_ride_screen.dart';
 import 'route_map.dart';
 import 'units_controller.dart';
 import 'navigation.dart';
@@ -183,6 +184,17 @@ class _RouteMapTileState extends ConsumerState<RouteMapTile> {
                   onPressed: ref.read(rideSessionProvider.notifier).stopRoute,
                 ),
               ]),
+            ),
+            // Under the label row; scrolls if the map is too short for all.
+            Positioned(
+              top: 60,
+              left: 8,
+              right: 8,
+              bottom: 8,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SingleChildScrollView(child: GroupStandings()),
+              ),
             ),
             // Flush with the map's bottom and side edges; the credits are
             // lifted above it (see mapBaseLayers' bottomInset).
