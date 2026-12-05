@@ -146,11 +146,20 @@ class _RouteMapTileState extends ConsumerState<RouteMapTile> {
                 ]),
               ],
             ),
+            // The label row, then the group standings under it (scrolling
+            // if the map is too short for all), clear of an overlay profile.
             Positioned(
               top: 8,
               left: 8,
               right: 8,
-              child: Row(children: [
+              bottom: 8 +
+                  (profile != null && widget.elevation == MapElevation.overlay
+                      ? _overlayHeight
+                      : 0),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+              Row(children: [
                 Flexible(
                     child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -184,17 +193,13 @@ class _RouteMapTileState extends ConsumerState<RouteMapTile> {
                   onPressed: ref.read(rideSessionProvider.notifier).stopRoute,
                 ),
               ]),
-            ),
-            // Under the label row; scrolls if the map is too short for all.
-            Positioned(
-              top: 60,
-              left: 8,
-              right: 8,
-              bottom: 8,
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: SingleChildScrollView(child: GroupStandings()),
+              const Flexible(
+                child: Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: SingleChildScrollView(child: GroupStandings()),
+                ),
               ),
+            ]),
             ),
             // Flush with the map's bottom and side edges; the credits are
             // lifted above it (see mapBaseLayers' bottomInset).
