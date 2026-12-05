@@ -281,6 +281,7 @@ class _RouteEditorState extends ConsumerState<RouteEditor> {
                     ),
                   ),
               ]),
+              const MapZoomButtons(),
             ],
           ),
         ),

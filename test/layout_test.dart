@@ -56,23 +56,27 @@ void main() {
     testWidgets('two aligned columns on a desktop window', (tester) async {
       await pumpAt(tester, desktop, const PreferencesScreen());
 
+      // Your settings on the left, the app itself on the right.
       final appearance = section(tester, 'Appearance');
-      final recording = section(tester, 'Recording');
       final units = section(tester, 'Units');
       final profile = section(tester, 'Rider profile');
+      final updates = section(tester, 'Updates');
+      final credits = section(tester, 'Credits');
 
       // Cards in a column share one left edge and one width.
-      expect(recording.left, appearance.left);
-      expect(recording.width, appearance.width);
-      expect(profile.left, units.left);
-      expect(profile.width, units.width);
+      expect(units.left, appearance.left);
+      expect(profile.width, appearance.width);
+      expect(credits.left, updates.left);
+      expect(credits.width, updates.width);
       // The two columns are the same width, side by side, tops aligned.
-      expect(units.width, closeTo(appearance.width, 1));
-      expect(units.left, greaterThan(appearance.right));
-      expect(units.top, appearance.top);
-      // And stacked in order within each column.
-      expect(recording.top, greaterThan(appearance.bottom - 1));
+      expect(updates.width, closeTo(appearance.width, 1));
+      expect(updates.left, greaterThan(appearance.right));
+      expect(updates.top, appearance.top);
+      // And stacked in order within each column; units just above the
+      // profile whose fields they set.
+      expect(units.top, greaterThan(appearance.bottom - 1));
       expect(profile.top, greaterThan(units.bottom - 1));
+      expect(credits.top, greaterThan(updates.bottom - 1));
       expect(tester.takeException(), isNull);
     });
 
@@ -80,7 +84,7 @@ void main() {
       await pumpAt(tester, portrait, const PreferencesScreen());
 
       final cards = [
-        for (final t in ['Appearance', 'Recording', 'Units', 'Rider profile'])
+        for (final t in ['Appearance', 'Units', 'Rider profile', 'Recording'])
           section(tester, t)
       ];
       expect({for (final c in cards) c.left}, hasLength(1));
@@ -92,13 +96,19 @@ void main() {
   });
 
   group('history list', () {
-    testWidgets('cards sit side by side on a desktop window', (tester) async {
+    testWidgets('on a desktop window the rides lead, beside the summaries',
+        (tester) async {
       await pumpAt(tester, desktop, const HistoryScreen(), store: twoRides());
 
+      final summary = tester.getTopLeft(find.text('All your rides'));
       final a = tester.getTopLeft(find.text('Fri 13 Nov 2026 · 14:05'));
       final b = tester.getTopLeft(find.text('Thu 12 Nov 2026 · 09:30'));
-      expect(b.dx, greaterThan(a.dx + 300));
-      expect((a.dy - b.dy).abs(), lessThan(2));
+      // The newest ride starts at the top, to the right of the summaries.
+      expect(a.dx, greaterThan(summary.dx + 300));
+      expect((a.dy - summary.dy).abs(), lessThan(40));
+      // One column of rides, newest first.
+      expect(b.dx, a.dx);
+      expect(b.dy, greaterThan(a.dy));
       expect(tester.takeException(), isNull);
     });
 

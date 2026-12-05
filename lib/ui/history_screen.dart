@@ -20,6 +20,15 @@ class HistoryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final rides = ref.watch(rideHistoryProvider);
+    Widget column(List<Widget> cards) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < cards.length; i++) ...[
+              if (i > 0) const SizedBox(height: 12),
+              cards[i],
+            ],
+          ],
+        );
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(builder: (context, box) {
@@ -44,29 +53,30 @@ class HistoryScreen extends ConsumerWidget {
                     // lazy list if histories reach hundreds of rides.
                     : SingleChildScrollView(
                         padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _LifetimePower(rides: list),
-                            const SizedBox(height: 12),
-                            const FitnessSummary(),
-                            const SizedBox(height: 12),
-                            LayoutBuilder(builder: (context, inner) {
-                              final cardWidth =
-                                  wide ? (inner.maxWidth - 12) / 2 : inner.maxWidth;
-                              return Wrap(
-                                spacing: 12,
-                                runSpacing: 12,
+                        child: wide
+                            // The rides lead at the top; the summaries sit
+                            // beside them in a column the calendar suits.
+                            ? Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  for (final r in list)
-                                    SizedBox(
-                                        width: cardWidth,
-                                        child: _RideCard(ride: r)),
+                                  SizedBox(
+                                      width: 400,
+                                      child: column([
+                                        _LifetimePower(rides: list),
+                                        const FitnessSummary(),
+                                      ])),
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                      child: column([
+                                    for (final r in list) _RideCard(ride: r)
+                                  ])),
                                 ],
-                              );
-                            }),
-                          ],
-                        ),
+                              )
+                            : column([
+                                _LifetimePower(rides: list),
+                                const FitnessSummary(),
+                                for (final r in list) _RideCard(ride: r),
+                              ]),
                       ),
               ),
             ),

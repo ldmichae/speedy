@@ -257,7 +257,29 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
       ];
 
       final Widget content;
-      if (view == RideView.dashboard) {
+      if (view == RideView.dashboard && !_editing && box.maxHeight >= 480) {
+        // The header stays put and the tiles fill the rest of the window,
+        // scrolling only when even 100 px rows don't fit. Too short a
+        // window (a phone on its side) scrolls the whole page instead.
+        content = Padding(
+          padding: const EdgeInsets.all(16),
+          child: outlined(Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ...header,
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, area) => SingleChildScrollView(
+                      child: DashboardGrid(
+                          editing: false,
+                          compact: compact,
+                          fillHeight: area.maxHeight),
+                    ),
+                  ),
+                ),
+              ])),
+        );
+      } else if (view == RideView.dashboard) {
         content = ListView(
           padding: const EdgeInsets.all(16),
           children: [

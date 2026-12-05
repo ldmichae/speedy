@@ -51,7 +51,10 @@ class ConnectView extends ConsumerWidget {
         padding: const EdgeInsets.all(24),
         children: [
           Text('Devices', style: theme.textTheme.headlineSmall),
-          const SizedBox(height: 16),
+          const SizedBox(height: 24),
+          // Headed like the optional sections below, so the three devices
+          // read as matching groups.
+          Text('Trainer', style: theme.textTheme.titleMedium),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.pedal_bike),
@@ -61,7 +64,7 @@ class ConnectView extends ConsumerWidget {
                 onPressed: () => disconnectTrainer(context, ref),
                 child: const Text('Disconnect')),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 32),
           const Divider(),
           const SizedBox(height: 16),
           const _HeartRateSection(),

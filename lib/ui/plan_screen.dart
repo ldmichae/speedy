@@ -518,7 +518,7 @@ class _PreviewPainter extends CustomPainter {
   void _text(Canvas c, String s, Offset at,
       {bool right = false, bool bottom = false}) {
     final tp = TextPainter(
-      text: TextSpan(text: s, style: TextStyle(color: textColor, fontSize: 11)),
+      text: TextSpan(text: s, style: TextStyle(color: textColor, fontSize: 12)),
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(c, Offset(at.dx - (right ? tp.width : 0), at.dy - (bottom ? tp.height : 0)));

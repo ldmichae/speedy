@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
 import '../core/route_service.dart' show appUserAgent;
+import 'layout.dart';
 
 /// One place to change where map tiles come from. The public OSM server is
 /// for light use only (see its tile usage policy); swap this for a keyed
@@ -94,6 +95,42 @@ Polyline routeLine(List<LatLng> path, {double width = 5}) => Polyline(
       borderStrokeWidth: 1.5,
       borderColor: Colors.white,
     );
+
+/// + and − at the top right of a planning map. A wheel or a pinch does the
+/// same, but not every trackpad, stylus or controller can.
+class MapZoomButtons extends StatelessWidget {
+  const MapZoomButtons({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = MapCamera.of(context);
+    final controller = MapController.of(context);
+    final size = isTouchUi(context) ? 48.0 : 40.0;
+    Widget button(IconData icon, String tooltip, double step) {
+      final to = (camera.zoom + step).clamp(minMapZoom, maxMapZoom);
+      return IconButton.filledTonal(
+        tooltip: tooltip,
+        constraints: BoxConstraints.tightFor(width: size, height: size),
+        icon: Icon(icon),
+        onPressed: to == camera.zoom
+            ? null
+            : () => controller.move(camera.center, to.toDouble()),
+      );
+    }
+
+    return Align(
+      alignment: Alignment.topRight,
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          button(Icons.add, 'Zoom in', 1),
+          const SizedBox(height: 8),
+          button(Icons.remove, 'Zoom out', -1),
+        ]),
+      ),
+    );
+  }
+}
 
 /// "© OpenStreetMap contributors", always visible at the bottom right of the
 /// map (OSM's policy forbids hiding it behind a toggle). Shrinks and clips
