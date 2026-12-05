@@ -740,6 +740,18 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
             ]);
         // Narrow: no room for the map beside the metrics; its label stays.
         final showMap = box.maxWidth >= 640;
+        final controls = Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              if (!justRide) const GroupRideButton(),
+              if (!justRide) const _HeadlightButton(),
+              const _JustRideButton(),
+            ]),
+            const SizedBox(height: 8),
+            const _GearReadout(),
+          ],
+        );
         return Stack(children: [
           Positioned.fill(
             // Built off the UI thread behind a card saying what is going on;
@@ -756,24 +768,10 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
                         const _WorldLoading('Getting the world ready…'))
                 : _WorldLoading(_status),
           ),
-          if (_ready && _built)
-            // Bottom-right corner, sitting just above the climb profile.
-            Positioned(
-              right: pad,
-              bottom: bottom,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (!justRide) const GroupRideButton(),
-                    if (!justRide) const _HeadlightButton(),
-                    const _JustRideButton(),
-                  ]),
-                  const SizedBox(height: 8),
-                  const _GearReadout(),
-                ],
-              ),
-            ),
+          // Bottom-right corner, sitting just above the climb profile. Narrow,
+          // it goes in the right-hand column under the group standings.
+          if (_ready && _built && (showMap || justRide))
+            Positioned(right: pad, bottom: bottom, child: controls),
           // Just ride: only the gear readout stays.
           if (!justRide) ...[
             if (_ready && _built && _sceneryLoading)
@@ -809,13 +807,19 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
                 child: const RouteMapTile(elevation: MapElevation.none),
               )
             else
+              // Label, then the group standings (scrolling in whatever room
+              // is left), then the controls, kept clear of the profile.
               Positioned(
                 top: pad,
                 right: pad,
-                width: box.maxWidth * 0.4,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: DecoratedBox(
+                bottom: bottom,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                  ConstrainedBox(
+                    constraints:
+                        BoxConstraints(maxWidth: box.maxWidth * 0.4),
+                    child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: surface.withValues(alpha: 0.9),
                       borderRadius: BorderRadius.circular(999),
@@ -829,8 +833,22 @@ class _WorldFocusState extends ConsumerState<WorldFocus> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis),
                     ),
+                  )),
+                  Expanded(
+                    child: ConstrainedBox(
+                      constraints:
+                          BoxConstraints(maxWidth: box.maxWidth * 0.4),
+                      child: const Align(
+                        alignment: Alignment.topRight,
+                        child: SingleChildScrollView(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: GroupStandings(),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  if (_ready && _built) controls,
+                ]),
               ),
             if (profile != null)
               Positioned(

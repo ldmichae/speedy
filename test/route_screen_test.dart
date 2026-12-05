@@ -9,6 +9,8 @@ import 'package:indoor_cycling/core/elevation.dart';
 import 'package:indoor_cycling/core/route.dart';
 import 'package:indoor_cycling/core/route_service.dart';
 import 'package:indoor_cycling/ui/elevation_chart.dart';
+import 'package:indoor_cycling/core/group_ride.dart';
+import 'package:indoor_cycling/ui/group_ride_controller.dart';
 import 'package:indoor_cycling/ui/ride_session.dart';
 import 'package:indoor_cycling/ui/recorder_controller.dart';
 import 'package:indoor_cycling/ui/elevation_service.dart';
@@ -112,6 +114,45 @@ void main() {
     c.read(recorderProvider.notifier).discard();
     await t.pump();
     expect(find.text('No route selected'), findsOneWidget);
+  });
+
+  testWidgets('group standings sit under the label and clear of the profile',
+      (t) async {
+    final long = SavedRoute('A very long route name that wraps ' * 3,
+        _route.waypoints, _route.path,
+        elevation: ElevationProfile.fromSamples(
+            [0, _route.lengthMeters], [10, 20]));
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        tileProviderProvider.overrideWithValue(_Blank()),
+        groupRidersHereProvider.overrideWithValue({
+          for (var i = 0; i < 7; i++)
+            '$i': GroupRider('Rider $i', meters: i * 10.0, slot: i),
+        }),
+      ],
+      child: MediaQuery(
+        data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+        child: MaterialApp(
+            home: Scaffold(
+                body: SizedBox(
+                    width: 500,
+                    height: 400,
+                    child: RouteMapTile(elevation: MapElevation.overlay)))),
+      ),
+    ));
+    final c = ProviderScope.containerOf(t.element(find.byType(RouteMapTile)));
+    c.read(rideSessionProvider.notifier).startRoute(long);
+    await t.pump();
+
+    final standings = find.byKey(const Key('groupStandings'));
+    final label = find.textContaining('A very long');
+    expect(t.getRect(standings).top,
+        greaterThanOrEqualTo(t.getRect(label).bottom));
+
+    await t.drag(find.byType(SingleChildScrollView), const Offset(0, -2000));
+    await t.pump();
+    expect(t.getRect(find.text('Rider 0')).bottom,
+        lessThanOrEqualTo(t.getRect(find.byType(ElevationChart)).top));
   });
 }
 

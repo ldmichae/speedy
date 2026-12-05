@@ -5,11 +5,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/group_ride.dart';
 import '../core/route.dart';
 import '../core/units.dart';
+import 'compete_controller.dart';
+import 'course_riders.dart';
 import 'group_ride_controller.dart';
 import 'navigation.dart';
 import 'ride_session.dart';
 import 'route_controller.dart';
+import 'trainer_controller.dart';
 import 'units_controller.dart';
+
+/// How far [meters] is from you at [me], e.g. "120 m ahead".
+String groupGapText(double meters, double me, UnitSystem units) =>
+    '${routeDistanceText((meters - me).abs(), units)} '
+    '${meters >= me ? 'ahead' : 'behind'}';
 
 /// The Group ride tab: start a group (a route and how many riders) or join
 /// one by its code; then the lobby until everyone is in, the count-in, and
@@ -183,8 +191,7 @@ class _Group extends ConsumerWidget {
       if (!g.started) return 'Here';
       if (!here.containsValue(r) || me == null) return 'Not on the route';
       return [
-        '${routeDistanceText((r.meters - me).abs(), units)} '
-            '${r.meters >= me ? 'ahead' : 'behind'}',
+        groupGapText(r.meters, me, units),
         if (r.watts != null) '${r.watts} W',
       ].join(' · ');
     }
@@ -263,6 +270,79 @@ class _Group extends ConsumerWidget {
           OutlinedButton(onPressed: ctrl.leave, child: const Text('Leave group')),
         ]),
       ],
+    );
+  }
+}
+
+/// Over the ride views while riding with a group: you and everyone on your
+/// route, front first, with their power and how far ahead or behind you
+/// they are. Nothing when no one else is on your route.
+class GroupStandings extends ConsumerWidget {
+  const GroupStandings({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final here = ref.watch(groupRidersHereProvider);
+    final me = ref.watch(routeProgressProvider)?.meters;
+    if (here.isEmpty || me == null) return const SizedBox.shrink();
+    final units = ref.watch(rideUnitsProvider);
+    // Colours as on the map and in the World view (ghosts take the first).
+    final ghosts =
+        ref.watch(competeProvider.select((r) => r?.rivals.length ?? 0));
+    final watts = ref.watch(
+        trainerControllerProvider.select((s) => s.smoothedPower?.round()));
+    final rows = [
+      (you: true, name: 'You', color: const Color(0xFF2563EB), meters: me, watts: watts),
+      for (final r in here.values)
+        (
+          you: false,
+          name: r.name,
+          color: riderColor(ghosts + r.slot),
+          meters: r.meters,
+          watts: r.watts,
+        ),
+    ]..sort((a, b) => b.meters.compareTo(a.meters));
+    final theme = Theme.of(context);
+    final small = theme.textTheme.bodySmall;
+    return DecoratedBox(
+      key: const Key('groupStandings'),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: IntrinsicWidth(
+          child: Column(children: [
+            for (final (i, r) in rows.indexed)
+              Row(children: [
+                SizedBox(width: 18, child: Text('${i + 1}', style: small)),
+                Icon(Icons.circle, size: 10, color: r.color),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(r.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: r.you
+                                ? const TextStyle(fontWeight: FontWeight.bold)
+                                : null),
+                        Text(
+                            [
+                              if (!r.you) groupGapText(r.meters, me, units),
+                              if (r.watts != null) '${r.watts} W',
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: small),
+                      ]),
+                ),
+              ]),
+          ]),
+        ),
+      ),
     );
   }
 }

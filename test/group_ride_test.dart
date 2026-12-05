@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:indoor_cycling/core/group_ride.dart';
 import 'package:indoor_cycling/core/route.dart';
 import 'package:indoor_cycling/ui/course_riders.dart';
 import 'package:indoor_cycling/ui/group_ride_controller.dart';
+import 'package:indoor_cycling/ui/group_ride_screen.dart';
 import 'package:indoor_cycling/ui/ride_session.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -266,5 +268,27 @@ void main() {
     addTearDown(c.dispose);
     await c.read(groupRideProvider.notifier).join('K7QX2P', 'Me');
     expect(c.read(groupRideProvider)!.error, isNotNull);
+  });
+
+  testWidgets('riding, the standings show everyone front first with gaps',
+      (t) async {
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        routeProgressProvider.overrideWithValue(
+            RouteProgress(route, 500, const LatLng(0, 0))),
+        groupRidersHereProvider.overrideWithValue({
+          'a': const GroupRider('Ann', meters: 620, watts: 250),
+          'b': const GroupRider('Bob', meters: 400, slot: 1),
+        }),
+      ],
+      child: const MaterialApp(home: Scaffold(body: GroupStandings())),
+    ));
+    final names = t
+        .widgetList<Text>(find.byType(Text))
+        .map((w) => w.data)
+        .where(['Ann', 'You', 'Bob'].contains);
+    expect(names, ['Ann', 'You', 'Bob']);
+    expect(find.text('120 m ahead · 250 W'), findsOneWidget);
+    expect(find.text('100 m behind'), findsOneWidget);
   });
 }
