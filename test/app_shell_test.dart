@@ -37,8 +37,9 @@ void main() {
   late ProviderContainer container;
 
   Future<void> open(WidgetTester t, Size size,
-      {bool expanded = true, bool connected = false}) async {
-    final prefs = await storedPrefs({'dockExpanded': expanded});
+      {bool expanded = true, bool connected = false, bool prank = false}) async {
+    final prefs = await storedPrefs(
+        {'dockExpanded': expanded, if (!prank) 'prankShown': true});
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -143,6 +144,39 @@ await t.sendKeyEvent(LogicalKeyboardKey.space); // not while on History    expec
     expect(find.byType(DashboardView), findsOneWidget);
 
     container.read(rideSessionProvider.notifier).stopPlan();
+    container.read(recorderProvider.notifier).discard();
+  });
+
+  testWidgets('the prank paywall pops on the first ride only and never blocks it',
+      (t) async {
+    await open(t, const Size(400, 700), connected: true, prank: true);
+    final paywall = find.text('Your free pedalling trial has ended');
+    RecStatus status() => container.read(recorderProvider).status;
+
+    await t.tap(find.text('Record'));
+    await t.pumpAndSettle();
+    expect(paywall, findsOneWidget);
+    expect(status(), RecStatus.recording);
+
+    // A controller's A presses the focused button.
+    pressControllerButton(ZwiftButton.a);
+    await t.pumpAndSettle();
+    expect(paywall, findsNothing);
+    expect(find.textContaining('Just kidding'), findsOneWidget);
+    expect(status(), RecStatus.recording);
+
+    container.read(recorderProvider.notifier).pause();
+    await t.pumpAndSettle();
+    container.read(recorderProvider.notifier).resume();
+    await t.pumpAndSettle();
+    expect(paywall, findsNothing);
+    container.read(recorderProvider.notifier).discard();
+
+    // Once ever: not on the next ride, and remembered across restarts.
+    container.read(recorderProvider.notifier).start();
+    await t.pumpAndSettle();
+    expect(paywall, findsNothing);
+    expect((await SharedPreferences.getInstance()).getBool('prankShown'), isTrue);
     container.read(recorderProvider.notifier).discard();
   });
 

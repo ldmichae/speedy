@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/prefs.dart';
+import '../core/ride_recording.dart';
 import '../devices/trainer.dart';
 import 'connect_view.dart';
 import 'controller_buttons.dart';
@@ -13,6 +16,7 @@ import 'layout.dart';
 import 'navigation.dart';
 import 'plan_screen.dart';
 import 'preferences_screen.dart';
+import 'recorder_controller.dart';
 import 'recording_panel.dart';
 import 'ride_session.dart';
 import 'route_controller.dart';
@@ -20,6 +24,23 @@ import 'route_screen.dart';
 import 'tour_screen.dart';
 import 'trainer_controller.dart';
 import 'update_banner.dart';
+
+/// Whether the prank paywall has had its one showing. Remembered.
+final prankShownProvider =
+    NotifierProvider<PrankShownController, bool>(PrankShownController.new);
+
+class PrankShownController extends PersistedNotifier<bool> {
+  static const _key = 'prankShown';
+
+  @override
+  bool get defaults => false;
+
+  @override
+  bool? read(SharedPreferences p) => p.getBool(_key);
+
+  @override
+  Future<void> write(SharedPreferences p, bool v) => p.setBool(_key, v);
+}
 
 /// The app's frame: a left dock that leads to every page, and the page.
 /// Wide windows get the dock beside the page (icons only, or with labels);
@@ -93,9 +114,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
+  /// A prank: nothing is for sale, and the ride records behind it.
+  Future<void> _prankPaywall() async {
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        scrollable: true,
+        title: const Text('Your free pedalling trial has ended'),
+        content: const Text(
+            'Upgrade to Indoor Cycling Ultra Pro Max to unlock:\n\n'
+            '- Both pedals\n'
+            '- Downhills\n'
+            '- Breathing above 150 W\n'
+            '- Sweat (ad-free)\n\n'
+            'Only \$4.99 per pedal stroke. Coasting billed separately.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Sell my bike')),
+          FilledButton(
+              // Focused so a controller can dismiss it too.
+              autofocus: true,
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Take my money')),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Just kidding, riding is free. '
+            'Your ride is already recording!')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final page = ref.watch(pageProvider);
+    // Every way of starting a ride ends up here; resuming a pause does not.
+    ref.listen(recorderProvider.select((r) => r.status), (was, now) {
+      if (was == RecStatus.idle &&
+          now == RecStatus.recording &&
+          !ref.read(prankShownProvider)) {
+        ref.read(prankShownProvider.notifier).put(true);
+        _prankPaywall();
+      }
+    });
     ref.listen(nextStageProvider, (_, next) {
       if (next != null) _offerStage(next);
     });
